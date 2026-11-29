@@ -1,4 +1,5 @@
 #define _POSIX_C_SOURCE 200809L
+#include "auth.h"
 #include "device.h"
 #include "discovery.h"
 #include "tcp_stream.h"
@@ -29,6 +30,7 @@ struct queued_frame {
 struct client_state {
     int active;
     struct tcp_message_parser parser;
+    struct auth_session auth;
     struct queued_frame *output_head;
     struct queued_frame *output_tail;
     size_t output_bytes;
@@ -202,7 +204,7 @@ static void print_usage(const char *program_name)
             "  --discovery-port <udp_port>     UDP discovery port (default: %u)\n"
             "  --id <custom_id>                Custom device ID\n"
             "  --name <custom_name>            Custom device name\n"
-            "  --password <password>           Device password (default: %s)\n"
+            "  --password <password>           Set this device's password\n"
             "  --salinity <ppt>                ENV_SENSOR initial salinity\n"
             "  --oxygen <mg/L>                 ENV_SENSOR initial oxygen\n"
             "  --ph <value>                    ENV_SENSOR initial pH\n"
@@ -216,8 +218,7 @@ static void print_usage(const char *program_name)
             "  --feed-time <HH:MM,...>         AUTO_FEEDER feed times\n",
             program_name,
             (unsigned int)DEVICE_DEFAULT_TCP_PORT,
-            (unsigned int)DEVICE_DEFAULT_DISCOVERY_PORT,
-            DEVICE_DEFAULT_PASSWORD);
+            (unsigned int)DEVICE_DEFAULT_DISCOVERY_PORT);
 }
 
 static const char *require_arg_value(int argc, char **argv, int *index,
@@ -473,6 +474,7 @@ static void clear_client(struct client_state *client, int socket_fd)
         frame = next;
     }
     tcp_message_parser_destroy(&client->parser);
+    auth_session_revoke(&client->auth);
     memset(client, 0, sizeof(*client));
     close(socket_fd);
     printf("TCP client disconnected (socket %d)\n", socket_fd);
@@ -517,8 +519,38 @@ static int handle_tcp_command(struct client_state *client,
                               uint32_t length)
 {
     static const char pong[] = "PONG";
+    static const char auth_fail[] = "AUTH_FAIL";
+    static const char unauthenticated[] = "ERR|UNAUTHENTICATED";
     static const char unsupported[] = "ERR|UNSUPPORTED_COMMAND";
+    char application_id[AUTH_APPLICATION_ID_LENGTH + 1];
+    char password[DEVICE_PASSWORD_MAX_LEN];
+    char response[8U + AUTH_TOKEN_LENGTH];
     char summary[1024];
+
+    if (length >= 4U && memcmp(message, "AUTH", 4U) == 0) {
+        int authenticated;
+
+        if (auth_parse_request(message, length, application_id, password) < 0) {
+            return queue_reply(client, auth_fail,
+                               (uint32_t)(sizeof(auth_fail) - 1U));
+        }
+        authenticated = auth_session_authenticate(
+            &client->auth, application_id, password, device->password);
+        memset(password, 0, sizeof(password));
+        memset(application_id, 0, sizeof(application_id));
+        if (authenticated < 0) {
+            perror("auth_session_authenticate");
+            return -1;
+        }
+        if (authenticated == 0) {
+            return queue_reply(client, auth_fail,
+                               (uint32_t)(sizeof(auth_fail) - 1U));
+        }
+
+        memcpy(response, "AUTH_OK ", 8U);
+        memcpy(response + 8U, client->auth.token, AUTH_TOKEN_LENGTH);
+        return queue_reply(client, response, (uint32_t)sizeof(response));
+    }
 
     if (length == 4U && memcmp(message, "PING", 4U) == 0) {
         return queue_reply(client, pong, (uint32_t)(sizeof(pong) - 1U));
@@ -526,6 +558,10 @@ static int handle_tcp_command(struct client_state *client,
     if (length == 4U && memcmp(message, "INFO", 4U) == 0 &&
         device_format_summary(device, summary, sizeof(summary)) == 0) {
         return queue_reply(client, summary, (uint32_t)strlen(summary));
+    }
+    if (!client->auth.authenticated) {
+        return queue_reply(client, unauthenticated,
+                           (uint32_t)(sizeof(unauthenticated) - 1U));
     }
     return queue_reply(client, unsupported,
                        (uint32_t)(sizeof(unsupported) - 1U));
@@ -571,6 +607,9 @@ static int read_client(int socket_fd, struct client_state *client,
         offset += consumed;
         if (result == 1) {
             int ok = handle_tcp_command(client, device, message, message_length);
+            if (message_length > 0U) {
+                memset(message, 0, message_length);
+            }
             free(message);
             if (ok < 0) {
                 perror("queue_reply");

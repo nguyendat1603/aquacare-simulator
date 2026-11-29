@@ -90,7 +90,7 @@ gcc -Wall -Wextra -std=c11 -pthread tcp_stream.c test_tcp_stream.c -o test_tcp_s
 
 ## Module khởi tạo thông số thiết bị
 
-Module `device.h` và `device.c` định nghĩa cấu trúc dữ liệu `struct aquacare_device`, sinh mã định danh duy nhất (`<PREFIX>-<8HEX>-<4SEQ>`), mật khẩu mặc định (`aquacare123`), kiểm tra tính hợp lệ và khởi tạo thông số mặc định cho cả 5 loại thiết bị trong hồ nuôi:
+Module `device.h` và `device.c` định nghĩa cấu trúc dữ liệu `struct aquacare_device`, sinh mã định danh duy nhất (`<PREFIX>-<8HEX>-<4SEQ>`), thiết lập mật khẩu mặc định cho mô phỏng, kiểm tra tính hợp lệ và khởi tạo thông số mặc định cho cả 5 loại thiết bị trong hồ nuôi. Khi chạy nhiều thiết bị, hãy đặt mật khẩu riêng cho từng thiết bị bằng `--password`:
 
 - `ENV_SENSOR` (`SEN`): Cảm biến môi trường — mặc định bật (`ON`), độ mặn `20.0 ppt`, oxy hòa tan `6.5 mg/L`, độ pH `7.5`.
 - `WATER_PUMP` (`PMP`): Bộ phận bơm nước — mặc định tắt (`OFF`), lưu lượng `V = 10.0 m3/giờ`, thời gian bơm `T = 1.0 giờ`.
@@ -120,7 +120,7 @@ Các chương trình kèm theo:
 Biên dịch trên Ubuntu/Linux:
 
 ```sh
-gcc -Wall -Wextra -std=c11 tcp_stream.c device.c discovery.c device_server.c -o device_server
+gcc -Wall -Wextra -std=c11 tcp_stream.c device.c discovery.c auth.c device_server.c -o device_server
 gcc -Wall -Wextra -std=c11 device.c discovery.c device_scanner.c -o device_scanner
 gcc -Wall -Wextra -std=c11 -pthread device.c discovery.c test_discovery.c -o test_discovery
 ./test_discovery
@@ -134,5 +134,36 @@ Chạy thử nhiều thiết bị trên các terminal khác nhau và quét từ 
 ./device_server --type aerator --port 9003 --rpm 150 --schedule 05:00-07:30,17:30-19:30
 ./device_scanner 9100 1500
 ```
+
+## Xác thực truy cập thiết bị
+
+`device_server.c` xác thực từng kết nối TCP riêng bằng Device ID ứng dụng và
+mật khẩu thiết bị. Token 256-bit được tạo từ `getrandom()` của Linux, gắn với
+Application ID và kết nối hiện tại; token bị thu hồi khi kết nối đóng. Hàm
+`auth_session_validate()` cho phép các lệnh điều khiển sau này kiểm tra token
+và Application ID. Các lệnh chưa xác thực ngoài `PING`/`INFO` bị từ chối.
+
+Thông điệp vẫn dùng framing TCP 4 byte hiện có; payload xác thực là
+`AUTH <APP_ID> <PASSWORD>`, phản hồi thành công là `AUTH_OK <TOKEN>` và thất
+bại là `AUTH_FAIL`. Client tạo Application ID ngẫu nhiên, hỏi mật khẩu mà
+không echo ra terminal và giữ token trong bộ nhớ của phiên.
+
+Biên dịch client và kiểm thử xác thực trên Ubuntu/Linux:
+
+```sh
+gcc -Wall -Wextra -std=c11 tcp_stream.c device.c auth.c device_client.c -o device_client
+gcc -Wall -Wextra -std=c11 -pthread tcp_stream.c device.c auth.c test_auth.c -o test_auth
+./test_auth
+```
+
+Khởi chạy thiết bị với mật khẩu riêng do người vận hành chọn, rồi xác thực từ
+client:
+
+```sh
+./device_server --type env_sensor --port 9001 --password "$DEVICE_PASSWORD"
+./device_client 127.0.0.1 9001
+```
+
+Client giữ kết nối sau khi xác thực; nhấn Enter để đóng phiên và thu hồi token.
 
 
