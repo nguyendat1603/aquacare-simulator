@@ -29,6 +29,8 @@ struct queued_frame {
 
 struct client_state {
     int active;
+    int socket_fd;
+    char device_id[DEVICE_ID_MAX_LEN];
     struct tcp_message_parser parser;
     struct auth_session auth;
     struct queued_frame *output_head;
@@ -530,6 +532,8 @@ static int handle_tcp_command(struct client_state *client,
     if (length >= 4U && memcmp(message, "AUTH", 4U) == 0) {
         int authenticated;
 
+        auth_session_revoke(&client->auth);
+        memset(client->device_id, 0, sizeof(client->device_id));
         if (auth_parse_request(message, length, application_id, password) < 0) {
             return queue_reply(client, auth_fail,
                                (uint32_t)(sizeof(auth_fail) - 1U));
@@ -547,6 +551,7 @@ static int handle_tcp_command(struct client_state *client,
                                (uint32_t)(sizeof(auth_fail) - 1U));
         }
 
+        memcpy(client->device_id, device->id, sizeof(client->device_id));
         memcpy(response, "AUTH_OK ", 8U);
         memcpy(response + 8U, client->auth.token, AUTH_TOKEN_LENGTH);
         return queue_reply(client, response, (uint32_t)sizeof(response));
@@ -559,7 +564,8 @@ static int handle_tcp_command(struct client_state *client,
         device_format_summary(device, summary, sizeof(summary)) == 0) {
         return queue_reply(client, summary, (uint32_t)strlen(summary));
     }
-    if (!client->auth.authenticated) {
+    if (!client->auth.authenticated || client->socket_fd < 0 ||
+        strcmp(client->device_id, device->id) != 0) {
         return queue_reply(client, unauthenticated,
                            (uint32_t)(sizeof(unauthenticated) - 1U));
     }
@@ -688,6 +694,7 @@ static void accept_clients(int listener, struct client_state *clients)
 
         memset(&clients[socket_fd], 0, sizeof(clients[socket_fd]));
         clients[socket_fd].active = 1;
+        clients[socket_fd].socket_fd = socket_fd;
         printf("TCP client connected (socket %d)\n", socket_fd);
         fflush(stdout);
     }

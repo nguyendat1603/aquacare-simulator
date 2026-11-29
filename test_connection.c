@@ -1,0 +1,430 @@
+#define _DEFAULT_SOURCE
+#define _POSIX_C_SOURCE 200809L
+#include "auth.h"
+#include "device.h"
+#include "device_connection.h"
+#include "tcp_stream.h"
+
+#include <arpa/inet.h>
+#include <errno.h>
+#include <pthread.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/socket.h>
+#include <unistd.h>
+
+#define MOCK_MAX_CONNECTIONS 4
+#define MOCK_PASSWORD "connection-test-password"
+
+struct mock_connection_args {
+    struct aquacare_device device;
+    int socket_fd;
+    int drop_after_auth;
+    int delay_info_ms;
+};
+
+struct mock_server {
+    int listener;
+    uint16_t port;
+    size_t expected_connections;
+    int drop_first_connection;
+    int delay_info_ms;
+    pthread_t thread;
+    pthread_t clients[MOCK_MAX_CONNECTIONS];
+    struct mock_connection_args args[MOCK_MAX_CONNECTIONS];
+    size_t started_clients;
+    int error;
+};
+
+static int send_all(int socket_fd, const void *data, size_t length)
+{
+    const unsigned char *bytes = data;
+    size_t sent = 0;
+
+    while (sent < length) {
+        ssize_t result = send(socket_fd, bytes + sent, length - sent,
+#ifdef MSG_NOSIGNAL
+                              MSG_NOSIGNAL
+#else
+                              0
+#endif
+        );
+
+        if (result > 0) {
+            sent += (size_t)result;
+        } else if (result < 0 && errno == EINTR) {
+            continue;
+        } else {
+            return -1;
+        }
+    }
+    return 0;
+}
+
+static int send_fragmented_message(int socket_fd, const void *data,
+                                   uint32_t length)
+{
+    void *frame = NULL;
+    size_t frame_length = 0;
+    int result = -1;
+
+    if (tcp_encode_message(data, length, &frame, &frame_length) < 0) {
+        return -1;
+    }
+    if (frame_length > 2U &&
+        send_all(socket_fd, frame, 2U) == 0) {
+        usleep(20000);
+        result = send_all(socket_fd, (const char *)frame + 2U,
+                          frame_length - 2U);
+    }
+    free(frame);
+    return result;
+}
+
+static void *mock_client_main(void *argument)
+{
+    struct mock_connection_args *args = argument;
+    struct auth_session session = { 0 };
+    void *message = NULL;
+    uint32_t message_length = 0;
+    char summary[1024];
+    char application_id[AUTH_APPLICATION_ID_LENGTH + 1];
+    char password[DEVICE_PASSWORD_MAX_LEN];
+    char response[8U + AUTH_TOKEN_LENGTH];
+    int result;
+
+    if (args->delay_info_ms > 0) {
+        usleep((useconds_t)args->delay_info_ms * 1000U);
+    }
+    result = tcp_receive_message(args->socket_fd, &message, &message_length);
+    if (result != 1 || message_length != 4U ||
+        memcmp(message, "INFO", 4U) != 0 ||
+        device_format_summary(&args->device, summary, sizeof(summary)) < 0 ||
+        send_fragmented_message(args->socket_fd, summary,
+                                (uint32_t)strlen(summary)) < 0) {
+        free(message);
+        message = NULL;
+        goto cleanup;
+    }
+    free(message);
+    message = NULL;
+
+    result = tcp_receive_message(args->socket_fd, &message, &message_length);
+    if (result == 1 &&
+        auth_parse_request(message, message_length, application_id,
+                           password) == 0) {
+        int authenticated = auth_session_authenticate(
+            &session, application_id, password, args->device.password);
+
+        memset(password, 0, sizeof(password));
+        if (authenticated == 1) {
+            memcpy(response, "AUTH_OK ", 8U);
+            memcpy(response + 8U, session.token, AUTH_TOKEN_LENGTH);
+            if (tcp_send_message(args->socket_fd, response,
+                                 sizeof(response)) < 0) {
+                goto cleanup;
+            }
+        } else if (tcp_send_message(args->socket_fd, "AUTH_FAIL", 9U) < 0) {
+            goto cleanup;
+        }
+    } else if (result < 0) {
+        goto cleanup;
+    }
+    if (message != NULL) {
+        memset(message, 0, message_length);
+    }
+    free(message);
+    message = NULL;
+
+    if (args->drop_after_auth) {
+        goto cleanup;
+    }
+    while (recv(args->socket_fd, response, sizeof(response), 0) > 0) {
+    }
+
+cleanup:
+    if (message != NULL) {
+        memset(message, 0, message_length);
+        free(message);
+    }
+    auth_session_revoke(&session);
+    close(args->socket_fd);
+    args->socket_fd = -1;
+    return NULL;
+}
+
+static void *mock_server_main(void *argument)
+{
+    struct mock_server *server = argument;
+
+    for (size_t i = 0; i < server->expected_connections; ++i) {
+        int socket_fd = accept(server->listener, NULL, NULL);
+
+        if (socket_fd < 0) {
+            server->error = 1;
+            break;
+        }
+        server->args[i].socket_fd = socket_fd;
+        server->args[i].drop_after_auth =
+            server->drop_first_connection && i == 0U;
+        server->args[i].delay_info_ms = server->delay_info_ms;
+        if (pthread_create(&server->clients[i], NULL, mock_client_main,
+                           &server->args[i]) != 0) {
+            close(socket_fd);
+            server->error = 1;
+            break;
+        }
+        ++server->started_clients;
+    }
+    for (size_t i = 0; i < server->started_clients; ++i) {
+        pthread_join(server->clients[i], NULL);
+    }
+    close(server->listener);
+    server->listener = -1;
+    return NULL;
+}
+
+static int mock_server_start(struct mock_server *server,
+                             const char *device_id,
+                             size_t expected_connections,
+                             int drop_first_connection,
+                             int delay_info_ms)
+{
+    struct sockaddr_in address;
+    socklen_t address_length = sizeof(address);
+    int reuse = 1;
+
+    memset(server, 0, sizeof(*server));
+    if (expected_connections == 0U ||
+        expected_connections > MOCK_MAX_CONNECTIONS ||
+        device_init_default(&server->args[0].device, DEVICE_TYPE_ENV_SENSOR,
+                            device_id, MOCK_PASSWORD, 9000U) < 0) {
+        return -1;
+    }
+    server->listener = socket(AF_INET, SOCK_STREAM, 0);
+    if (server->listener < 0 ||
+        setsockopt(server->listener, SOL_SOCKET, SO_REUSEADDR,
+                   &reuse, sizeof(reuse)) < 0) {
+        if (server->listener >= 0) {
+            close(server->listener);
+        }
+        return -1;
+    }
+
+    memset(&address, 0, sizeof(address));
+    address.sin_family = AF_INET;
+    address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    address.sin_port = htons(0);
+    if (bind(server->listener, (struct sockaddr *)&address,
+             sizeof(address)) < 0 ||
+        listen(server->listener, MOCK_MAX_CONNECTIONS) < 0 ||
+        getsockname(server->listener, (struct sockaddr *)&address,
+                    &address_length) < 0) {
+        close(server->listener);
+        return -1;
+    }
+
+    server->port = ntohs(address.sin_port);
+    server->expected_connections = expected_connections;
+    server->drop_first_connection = drop_first_connection;
+    server->delay_info_ms = delay_info_ms;
+    for (size_t i = 0; i < expected_connections; ++i) {
+        server->args[i].device = server->args[0].device;
+    }
+    if (pthread_create(&server->thread, NULL, mock_server_main, server) != 0) {
+        close(server->listener);
+        return -1;
+    }
+    return 0;
+}
+
+static int mock_server_join(struct mock_server *server)
+{
+    pthread_join(server->thread, NULL);
+    return server->error ? -1 : 0;
+}
+
+static void make_target(struct discovered_device *target, const char *id,
+                        uint16_t port)
+{
+    memset(target, 0, sizeof(*target));
+    snprintf(target->id, sizeof(target->id), "%s", id);
+    snprintf(target->ip_address, sizeof(target->ip_address), "127.0.0.1");
+    target->tcp_port = port;
+}
+
+static int test_connect_and_duplicate_prevention(void)
+{
+    struct mock_server server;
+    struct discovered_device target;
+    struct device_connection connection;
+    char token[AUTH_TOKEN_LENGTH + 1];
+
+    if (mock_server_start(&server, "SEN-CONNECT-01", 1U, 0, 0) < 0) {
+        perror("mock_server_start");
+        return -1;
+    }
+    make_target(&target, "SEN-CONNECT-01", server.port);
+    device_connection_init(&connection);
+    if (device_connection_open(&connection, &target, MOCK_PASSWORD, 1000) < 0 ||
+        connection.state != DEVICE_CONNECTION_CONNECTED ||
+        !auth_token_is_valid(connection.token)) {
+        perror("device_connection_open");
+        device_connection_close(&connection);
+        mock_server_join(&server);
+        return -1;
+    }
+    memcpy(token, connection.token, sizeof(token));
+    if (device_connection_open(&connection, &target, "ignored-password",
+                               1000) < 0 ||
+        strcmp(token, connection.token) != 0) {
+        fprintf(stderr, "Existing connection was duplicated or replaced\n");
+        device_connection_close(&connection);
+        mock_server_join(&server);
+        return -1;
+    }
+    device_connection_close(&connection);
+    if (connection.state != DEVICE_CONNECTION_DISCONNECTED ||
+        connection.token[0] != '\0' || mock_server_join(&server) < 0) {
+        fprintf(stderr, "Connection close did not clear its session\n");
+        return -1;
+    }
+    return 0;
+}
+
+static int test_failed_connections(void)
+{
+    struct mock_server server;
+    struct discovered_device target;
+    struct device_connection connection;
+
+    if (mock_server_start(&server, "SEN-CONNECT-02", 1U, 0, 0) < 0) {
+        return -1;
+    }
+    make_target(&target, "SEN-CONNECT-02", server.port);
+    device_connection_init(&connection);
+    if (device_connection_open(&connection, &target, "wrong-password",
+                               1000) == 0 ||
+        connection.state != DEVICE_CONNECTION_FAILED ||
+        connection.token[0] != '\0' || mock_server_join(&server) < 0) {
+        fprintf(stderr, "Wrong device password created a connection\n");
+        device_connection_close(&connection);
+        return -1;
+    }
+
+    if (mock_server_start(&server, "SEN-CONNECT-03", 1U, 0, 0) < 0) {
+        return -1;
+    }
+    make_target(&target, "SEN-OTHER-DEVICE", server.port);
+    device_connection_init(&connection);
+    if (device_connection_open(&connection, &target, MOCK_PASSWORD,
+                               1000) == 0 ||
+        connection.state != DEVICE_CONNECTION_FAILED ||
+        mock_server_join(&server) < 0) {
+        fprintf(stderr, "Mismatched Device ID was accepted\n");
+        device_connection_close(&connection);
+        return -1;
+    }
+
+    if (mock_server_start(&server, "SEN-CONNECT-04", 1U, 0, 300) < 0) {
+        return -1;
+    }
+    make_target(&target, "SEN-CONNECT-04", server.port);
+    device_connection_init(&connection);
+    if (device_connection_open(&connection, &target, MOCK_PASSWORD,
+                               100) == 0 ||
+        connection.state != DEVICE_CONNECTION_FAILED ||
+        mock_server_join(&server) < 0) {
+        fprintf(stderr, "Unresponsive device did not time out\n");
+        device_connection_close(&connection);
+        return -1;
+    }
+
+    make_target(&target, "SEN-NO-SERVER", server.port);
+    device_connection_init(&connection);
+    if (device_connection_open(&connection, &target, MOCK_PASSWORD,
+                               500) == 0 ||
+        connection.state != DEVICE_CONNECTION_FAILED) {
+        fprintf(stderr, "Unavailable device was not reported\n");
+        device_connection_close(&connection);
+        return -1;
+    }
+    return 0;
+}
+
+static int test_parallel_sessions_and_reconnect(void)
+{
+    struct mock_server server;
+    struct discovered_device target;
+    struct device_connection first;
+    struct device_connection second;
+    char old_token[AUTH_TOKEN_LENGTH + 1];
+    int peer_result = 0;
+
+    if (mock_server_start(&server, "SEN-CONNECT-05", 2U, 0, 0) < 0) {
+        return -1;
+    }
+    make_target(&target, "SEN-CONNECT-05", server.port);
+    device_connection_init(&first);
+    device_connection_init(&second);
+    if (device_connection_open(&first, &target, MOCK_PASSWORD, 1000) < 0 ||
+        device_connection_open(&second, &target, MOCK_PASSWORD, 1000) < 0 ||
+        first.state != DEVICE_CONNECTION_CONNECTED ||
+        second.state != DEVICE_CONNECTION_CONNECTED ||
+        strcmp(first.token, second.token) == 0) {
+        fprintf(stderr, "Parallel controller sessions failed\n");
+        device_connection_close(&first);
+        device_connection_close(&second);
+        mock_server_join(&server);
+        return -1;
+    }
+    device_connection_close(&first);
+    device_connection_close(&second);
+    if (mock_server_join(&server) < 0) {
+        return -1;
+    }
+
+    if (mock_server_start(&server, "SEN-CONNECT-06", 2U, 1, 0) < 0) {
+        return -1;
+    }
+    make_target(&target, "SEN-CONNECT-06", server.port);
+    device_connection_init(&first);
+    if (device_connection_open(&first, &target, MOCK_PASSWORD, 1000) < 0) {
+        device_connection_close(&first);
+        mock_server_join(&server);
+        return -1;
+    }
+    memcpy(old_token, first.token, sizeof(old_token));
+    for (int attempt = 0; attempt < 100; ++attempt) {
+        peer_result = device_connection_check_peer(&first);
+        if (peer_result < 0) {
+            break;
+        }
+        usleep(10000);
+    }
+    if (peer_result >= 0 || first.state != DEVICE_CONNECTION_FAILED ||
+        first.token[0] != '\0' ||
+        device_connection_open(&first, &target, MOCK_PASSWORD, 1000) < 0 ||
+        first.state != DEVICE_CONNECTION_CONNECTED ||
+        strcmp(old_token, first.token) == 0) {
+        fprintf(stderr, "Disconnect detection or re-authentication failed\n");
+        device_connection_close(&first);
+        mock_server_join(&server);
+        return -1;
+    }
+    device_connection_close(&first);
+    return mock_server_join(&server);
+}
+
+int main(void)
+{
+    if (test_connect_and_duplicate_prevention() < 0 ||
+        test_failed_connections() < 0 ||
+        test_parallel_sessions_and_reconnect() < 0) {
+        return EXIT_FAILURE;
+    }
+
+    puts("All device connection tests passed.");
+    return EXIT_SUCCESS;
+}

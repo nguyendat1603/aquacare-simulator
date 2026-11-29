@@ -151,7 +151,7 @@ không echo ra terminal và giữ token trong bộ nhớ của phiên.
 Biên dịch client và kiểm thử xác thực trên Ubuntu/Linux:
 
 ```sh
-gcc -Wall -Wextra -std=c11 tcp_stream.c device.c auth.c device_client.c -o device_client
+gcc -Wall -Wextra -std=c11 tcp_stream.c device.c auth.c device_connection.c device_client.c -o device_client
 gcc -Wall -Wextra -std=c11 -pthread tcp_stream.c device.c auth.c test_auth.c -o test_auth
 ./test_auth
 ```
@@ -160,10 +160,31 @@ Khởi chạy thiết bị với mật khẩu riêng do người vận hành ch�
 client:
 
 ```sh
-./device_server --type env_sensor --port 9001 --password "$DEVICE_PASSWORD"
-./device_client 127.0.0.1 9001
+./device_server --type env_sensor --id SEN-POND-01 --port 9001 --password "$DEVICE_PASSWORD"
+./device_client SEN-POND-01 127.0.0.1 9001
 ```
 
-Client giữ kết nối sau khi xác thực; nhấn Enter để đóng phiên và thu hồi token.
+## Kết nối thiết bị từ Controller
+
+`device_connection.c` quản lý từng thiết bị bằng Device ID, địa chỉ IPv4 và TCP
+port. Client kết nối TCP, gọi `INFO` để xác nhận Device ID ở đầu kia, sau đó
+dùng giao thức `AUTH` hiện có. Chỉ khi nhận `AUTH_OK` hợp lệ trạng thái mới
+thành `CONNECTED`; token và Application ID được giữ trong bộ nhớ của phiên.
+Kết nối thất bại, timeout hoặc mất kết nối sẽ chuyển sang `FAILED` và xóa token.
+Gọi lại API sau trạng thái lỗi sẽ tạo Application ID và token phiên mới; gọi
+lặp với cùng thiết bị khi đã kết nối không tạo thêm phiên.
+
+Các trạng thái gồm `DISCONNECTED`, `CONNECTING`, `TCP_CONNECTED`,
+`AUTHENTICATING`, `CONNECTED` và `FAILED`. `device_connection_check_peer()`
+phát hiện server đóng kết nối; nhấn Enter trong client để đóng bình thường và
+thu hồi phiên. Chức năng quét không được lặp lại: truyền Device ID, IP và port
+đã có cho client:
+
+```sh
+gcc -Wall -Wextra -std=c11 tcp_stream.c device.c auth.c device_connection.c device_client.c -o device_client
+gcc -Wall -Wextra -std=c11 -pthread tcp_stream.c device.c auth.c device_connection.c test_connection.c -o test_connection
+./test_connection
+./device_client SEN-POND-01 127.0.0.1 9001
+```
 
 

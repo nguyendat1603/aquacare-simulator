@@ -1,14 +1,13 @@
 #define _POSIX_C_SOURCE 200809L
-#include "auth.h"
-#include "tcp_stream.h"
+#include "device_connection.h"
 
+#include <arpa/inet.h>
 #include <errno.h>
-#include <netdb.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <sys/socket.h>
+#include <sys/select.h>
 #include <termios.h>
 #include <unistd.h>
 
@@ -88,124 +87,99 @@ static int read_password(char password[DEVICE_PASSWORD_MAX_LEN])
     return result;
 }
 
-static int connect_to_server(const char *host, uint16_t port)
+static int wait_for_session(struct device_connection *connection)
 {
-    struct addrinfo hints;
-    struct addrinfo *addresses = NULL;
-    struct addrinfo *address;
-    char service[6];
-    int socket_fd = -1;
-    int result;
+    while (connection->state == DEVICE_CONNECTION_CONNECTED) {
+        fd_set read_set;
+        int max_fd = connection->socket_fd;
+        int ready;
 
-    memset(&hints, 0, sizeof(hints));
-    hints.ai_family = AF_UNSPEC;
-    hints.ai_socktype = SOCK_STREAM;
-    snprintf(service, sizeof(service), "%u", (unsigned int)port);
-    result = getaddrinfo(host, service, &hints, &addresses);
-    if (result != 0) {
-        fprintf(stderr, "getaddrinfo: %s\n", gai_strerror(result));
-        return -1;
-    }
+        FD_ZERO(&read_set);
+        FD_SET(STDIN_FILENO, &read_set);
+        FD_SET(connection->socket_fd, &read_set);
+        if (STDIN_FILENO > max_fd) {
+            max_fd = STDIN_FILENO;
+        }
 
-    for (address = addresses; address != NULL; address = address->ai_next) {
-        socket_fd = socket(address->ai_family, address->ai_socktype,
-                           address->ai_protocol);
-        if (socket_fd < 0) {
-            continue;
+        ready = select(max_fd + 1, &read_set, NULL, NULL, NULL);
+        if (ready < 0) {
+            if (errno == EINTR) {
+                continue;
+            }
+            perror("select");
+            return -1;
         }
-        if (connect(socket_fd, address->ai_addr, address->ai_addrlen) == 0) {
-            break;
+        if (FD_ISSET(connection->socket_fd, &read_set) &&
+            device_connection_check_peer(connection) < 0) {
+            fprintf(stderr, "Device connection lost (state: %s)\n",
+                    device_connection_state_name(connection->state));
+            return -1;
         }
-        close(socket_fd);
-        socket_fd = -1;
+        if (FD_ISSET(STDIN_FILENO, &read_set)) {
+            char line[128];
+
+            if (fgets(line, sizeof(line), stdin) == NULL) {
+                device_connection_close(connection);
+                return 0;
+            }
+            device_connection_close(connection);
+            puts("Device session closed (state: DISCONNECTED).");
+            return 0;
+        }
     }
-    freeaddrinfo(addresses);
-    if (socket_fd < 0) {
-        perror("connect");
-    }
-    return socket_fd;
+    return connection->state == DEVICE_CONNECTION_FAILED ? -1 : 0;
 }
 
 int main(int argc, char **argv)
 {
-    char application_id[AUTH_APPLICATION_ID_LENGTH + 1];
+    struct discovered_device target;
+    struct device_connection connection;
+    struct in_addr address;
     char password[DEVICE_PASSWORD_MAX_LEN] = { 0 };
-    char request[AUTH_REQUEST_MAX_LENGTH + 1];
-    char token[AUTH_TOKEN_LENGTH + 1] = { 0 };
     uint16_t port;
-    int socket_fd;
-    int status = EXIT_FAILURE;
-    int written;
-    void *reply = NULL;
-    uint32_t reply_length = 0;
+    int result;
 
-    if (argc != 3 || parse_port(argv[2], &port) < 0) {
-        fprintf(stderr, "Usage: %s <host> <port>\n", argv[0]);
+    if (argc != 4 || parse_port(argv[3], &port) < 0 ||
+        !device_id_is_valid(argv[1]) ||
+        inet_pton(AF_INET, argv[2], &address) != 1) {
+        fprintf(stderr, "Usage: %s <device_id> <ipv4_address> <tcp_port>\n",
+                argv[0]);
         return EXIT_FAILURE;
     }
-    if (auth_application_id_generate(application_id) < 0) {
-        perror("auth_application_id_generate");
+
+    memset(&target, 0, sizeof(target));
+    memcpy(target.id, argv[1], strlen(argv[1]) + 1U);
+    if (inet_ntop(AF_INET, &address, target.ip_address,
+                  sizeof(target.ip_address)) == NULL) {
+        perror("inet_ntop");
         return EXIT_FAILURE;
     }
+    target.tcp_port = port;
+
     if (read_password(password) < 0 || !device_password_is_valid(password)) {
         fprintf(stderr, "Could not read a valid device password\n");
         memset(password, 0, sizeof(password));
         return EXIT_FAILURE;
     }
-
-    written = snprintf(request, sizeof(request), "AUTH %s %s",
-                       application_id, password);
+    device_connection_init(&connection);
+    result = device_connection_open(&connection, &target, password, 3000);
     memset(password, 0, sizeof(password));
-    if (written < 0 || (size_t)written >= sizeof(request)) {
-        fprintf(stderr, "Authentication request is too long\n");
+    if (result < 0) {
+        fprintf(stderr, "Connection to device %s failed (state: %s)\n",
+                target.id,
+                device_connection_state_name(connection.state));
+        perror("device_connection_open");
         return EXIT_FAILURE;
     }
 
-    socket_fd = connect_to_server(argv[1], port);
-    if (socket_fd < 0) {
-        memset(request, 0, sizeof(request));
-        return EXIT_FAILURE;
+    printf("Connected to device %s at %s:%u (state: %s).\n",
+           connection.device.id, connection.device.ip_address,
+           (unsigned int)connection.device.tcp_port,
+           device_connection_state_name(connection.state));
+    puts("Press Enter to disconnect.");
+    result = wait_for_session(&connection);
+    if (connection.state != DEVICE_CONNECTION_DISCONNECTED) {
+        device_connection_close(&connection);
     }
-    if (tcp_send_message(socket_fd, request, (uint32_t)written) < 0) {
-        perror("tcp_send_message");
-        goto cleanup;
-    }
-    memset(request, 0, sizeof(request));
-
-    if (tcp_receive_message(socket_fd, &reply, &reply_length) != 1) {
-        perror("tcp_receive_message");
-        goto cleanup;
-    }
-    if (reply_length == 9U && memcmp(reply, "AUTH_FAIL", 9U) == 0) {
-        fprintf(stderr, "Authentication failed\n");
-        goto cleanup;
-    }
-    if (reply_length != 8U + AUTH_TOKEN_LENGTH ||
-        memcmp(reply, "AUTH_OK ", 8U) != 0 ||
-        memchr(reply, '\0', reply_length) != NULL) {
-        fprintf(stderr, "Invalid authentication response\n");
-        goto cleanup;
-    }
-    memcpy(token, (const char *)reply + 8U, AUTH_TOKEN_LENGTH);
-    token[AUTH_TOKEN_LENGTH] = '\0';
-    if (!auth_token_is_valid(token)) {
-        fprintf(stderr, "Invalid authentication token\n");
-        goto cleanup;
-    }
-
-    puts("Authentication successful. Session token is stored in memory.");
-    puts("Press Enter to close the authenticated session.");
-    (void)getchar();
-    status = EXIT_SUCCESS;
-
-cleanup:
-    if (reply != NULL) {
-        memset(reply, 0, reply_length);
-        free(reply);
-    }
-    memset(token, 0, sizeof(token));
-    memset(application_id, 0, sizeof(application_id));
-    memset(request, 0, sizeof(request));
-    close(socket_fd);
-    return status;
+    return result == 0 ? EXIT_SUCCESS : EXIT_FAILURE;
 }
