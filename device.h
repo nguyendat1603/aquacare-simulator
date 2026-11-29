@@ -103,6 +103,10 @@ int device_init_default(struct aquacare_device *device,
                         uint16_t tcp_port);
 
 int device_set_name(struct aquacare_device *device, const char *name);
+int device_set_power(struct aquacare_device *device, bool is_on);
+int device_change_password(struct aquacare_device *device,
+                           const char *old_password,
+                           const char *new_password);
 int device_set_env_sensor_params(struct aquacare_device *device,
                                  double salinity_ppt,
                                  double oxygen_mg_l,

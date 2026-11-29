@@ -467,6 +467,53 @@ int device_set_name(struct aquacare_device *device, const char *name)
     return copy_bounded_string(device->name, sizeof(device->name), name);
 }
 
+int device_set_power(struct aquacare_device *device, bool is_on)
+{
+    if (device == NULL || device_validate(device) < 0) {
+        errno = EINVAL;
+        return -1;
+    }
+    device->is_on = is_on;
+    return 0;
+}
+
+int device_change_password(struct aquacare_device *device,
+                           const char *old_password,
+                           const char *new_password)
+{
+    size_t current_len;
+    size_t old_len;
+    size_t min_len;
+    unsigned char diff;
+
+    if (device == NULL || device_validate(device) < 0 ||
+        !device_password_is_valid(old_password) ||
+        !device_password_is_valid(new_password)) {
+        errno = EINVAL;
+        return -1;
+    }
+
+    current_len = strlen(device->password);
+    old_len = strlen(old_password);
+    diff = (unsigned char)(current_len ^ old_len);
+    min_len = current_len < old_len ? current_len : old_len;
+    for (size_t i = 0; i < min_len; ++i) {
+        diff |= (unsigned char)device->password[i] ^
+                (unsigned char)old_password[i];
+    }
+    if (diff != 0U) {
+        return 0;
+    }
+
+    memset(device->password, 0, sizeof(device->password));
+    if (copy_bounded_string(device->password, sizeof(device->password),
+                            new_password) < 0) {
+        errno = EINVAL;
+        return -1;
+    }
+    return 1;
+}
+
 int device_set_env_sensor_params(struct aquacare_device *device,
                                  double salinity_ppt,
                                  double oxygen_mg_l,
