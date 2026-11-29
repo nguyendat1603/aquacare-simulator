@@ -120,7 +120,7 @@ Các chương trình kèm theo:
 Biên dịch trên Ubuntu/Linux:
 
 ```sh
-gcc -Wall -Wextra -std=c11 tcp_stream.c device.c discovery.c auth.c device_server.c -o device_server
+gcc -Wall -Wextra -std=c11 tcp_stream.c device.c discovery.c auth.c control.c device_server.c -o device_server
 gcc -Wall -Wextra -std=c11 device.c discovery.c device_scanner.c -o device_scanner
 gcc -Wall -Wextra -std=c11 -pthread device.c discovery.c test_discovery.c -o test_discovery
 ./test_discovery
@@ -151,7 +151,7 @@ không echo ra terminal và giữ token trong bộ nhớ của phiên.
 Biên dịch client và kiểm thử xác thực trên Ubuntu/Linux:
 
 ```sh
-gcc -Wall -Wextra -std=c11 tcp_stream.c device.c auth.c device_connection.c device_client.c -o device_client
+gcc -Wall -Wextra -std=c11 tcp_stream.c device.c auth.c device_connection.c control.c device_client.c -o device_client
 gcc -Wall -Wextra -std=c11 -pthread tcp_stream.c device.c auth.c test_auth.c -o test_auth
 ./test_auth
 ```
@@ -181,10 +181,55 @@ thu hồi phiên. Chức năng quét không được lặp lại: truyền Devic
 đã có cho client:
 
 ```sh
-gcc -Wall -Wextra -std=c11 tcp_stream.c device.c auth.c device_connection.c device_client.c -o device_client
+gcc -Wall -Wextra -std=c11 tcp_stream.c device.c auth.c device_connection.c control.c device_client.c -o device_client
 gcc -Wall -Wextra -std=c11 -pthread tcp_stream.c device.c auth.c device_connection.c test_connection.c -o test_connection
 ./test_connection
 ./device_client SEN-POND-01 127.0.0.1 9001
 ```
 
+## Điều khiển bật/tắt và đổi mật khẩu thiết bị
 
+Module `control.h` và `control.c` xử lý hai lệnh điều khiển có xác thực token
+(`auth_session_validate()` kiểm tra `<APP_ID>` và `<TOKEN>` của phiên):
+
+- Bật/tắt thiết bị: `SET_POWER <APP_ID> <TOKEN> <ON|OFF>`
+  - Phản hồi thành công: `OK|POWER|ON` hoặc `OK|POWER|OFF` (trạng thái mới được
+    cập nhật đồng thời cho lệnh `INFO` và gói tin quét UDP `AQUACARE_HERE`).
+- Đổi mật khẩu thiết bị: `CHANGE_PASS <APP_ID> <TOKEN> <OLD_PASSWORD> <NEW_PASSWORD>`
+  - Phản hồi thành công: `OK|PASSWORD_CHANGED` (mật khẩu mới áp dụng ngay cho
+    các lần xác thực mới); sai mật khẩu cũ trả `ERR|WRONG_PASSWORD`.
+
+Sau khi `device_connection_open()` chuyển sang `CONNECTED`, `device_client` hiển
+thị thông tin thiết bị hiện tại và mở phiên tương tác với các lệnh: `info`,
+`on`, `off`, `passwd`, `quit` (hoặc nhấn Enter để ngắt kết nối).
+
+Biên dịch và chạy kiểm thử điều khiển bật/tắt & đổi mật khẩu trên Ubuntu/Linux:
+
+```sh
+gcc -Wall -Wextra -std=c11 -pthread tcp_stream.c device.c auth.c control.c test_control.c -o test_control
+./test_control
+```
+
+## Tổng kết các phần đã hoàn thành (ver1.0)
+
+Các hạng mục đã triển khai và kiểm thử trong repository:
+
+1. **Xử lý truyền dòng TCP (1 điểm)**: Đóng gói/tách khung thông điệp 4 byte độ dài (`tcp_stream.h`, `tcp_stream.c`, `test_tcp_stream.c`).
+2. **Cài đặt cơ chế vào/ra socket trên server (2 điểm)**: Server non-blocking dùng `select()`, hàng đợi gửi và parser độc lập cho từng client (`tcp_server.c`, `device_server.c`).
+3. **Xác thực truy cập điều khiển (1 điểm)**: Cấp token 256-bit gắn với Application ID theo từng phiên TCP và thu hồi khi đóng kết nối (`auth.h`, `auth.c`, `device_server.c`, `device_client.c`, `test_auth.c`).
+4. **Khởi tạo thông số cho thiết bị (1 điểm)**: Khởi tạo cấu trúc, sinh ID duy nhất, kiểm tra tính hợp lệ và thông số mặc định cho 5 loại thiết bị (`device.h`, `device.c`, `test_device.c`).
+5. **Quét thiết bị (2 điểm)**: Quét UDP multicast/broadcast trên cổng `9100`, trả về loại thiết bị, Device ID, IP, cổng TCP và trạng thái (`discovery.h`, `discovery.c`, `device_scanner.c`, `device_server.c`, `test_discovery.c`).
+6. **Kết nối thiết bị (2 điểm)**: Quản lý kết nối phía controller theo vòng đời trạng thái, xác nhận Device ID qua `INFO`, timeout và phát hiện mất kết nối (`device_connection.h`, `device_connection.c`, `device_client.c`, `test_connection.c`).
+7. **Đổi mật khẩu thiết bị (1 điểm)**: Xác thực token và mật khẩu cũ qua lệnh `CHANGE_PASS`, cập nhật mật khẩu mới áp dụng cho các phiên sau (`control.h`, `control.c`, `device.c`, `device_server.c`, `device_client.c`, `test_control.c`).
+8. **Điều khiển bật/tắt thiết bị (1 điểm)**: Xác thực token qua lệnh `SET_POWER <APP_ID> <TOKEN> <ON|OFF>`, cập nhật trạng thái thiết bị đồng bộ trên `INFO` và gói tin quét UDP (`control.h`, `control.c`, `device.c`, `device_server.c`, `device_client.c`, `test_control.c`).
+
+Chạy toàn bộ các bộ kiểm thử nhanh trên Ubuntu/Linux:
+
+```sh
+gcc -Wall -Wextra -std=c11 -pthread tcp_stream.c test_tcp_stream.c -o test_tcp_stream && ./test_tcp_stream
+gcc -Wall -Wextra -std=c11 device.c test_device.c -o test_device && ./test_device
+gcc -Wall -Wextra -std=c11 -pthread device.c discovery.c test_discovery.c -o test_discovery && ./test_discovery
+gcc -Wall -Wextra -std=c11 -pthread tcp_stream.c device.c auth.c test_auth.c -o test_auth && ./test_auth
+gcc -Wall -Wextra -std=c11 -pthread tcp_stream.c device.c auth.c device_connection.c test_connection.c -o test_connection && ./test_connection
+gcc -Wall -Wextra -std=c11 -pthread tcp_stream.c device.c auth.c control.c test_control.c -o test_control && ./test_control
+```
