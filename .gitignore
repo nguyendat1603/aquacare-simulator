@@ -7,3 +7,7 @@ test_device
 test_discovery
 device_server
 device_scanner
+device_client
+test_auth
+test_connection
+test_control
