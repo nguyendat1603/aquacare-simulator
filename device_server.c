@@ -1,5 +1,6 @@
 #define _POSIX_C_SOURCE 200809L
 #include "auth.h"
+#include "control.h"
 #include "device.h"
 #include "discovery.h"
 #include "tcp_stream.h"
@@ -516,7 +517,7 @@ static int queue_reply(struct client_state *client, const void *data,
 }
 
 static int handle_tcp_command(struct client_state *client,
-                              const struct aquacare_device *device,
+                              struct aquacare_device *device,
                               const void *message,
                               uint32_t length)
 {
@@ -569,12 +570,36 @@ static int handle_tcp_command(struct client_state *client,
         return queue_reply(client, unauthenticated,
                            (uint32_t)(sizeof(unauthenticated) - 1U));
     }
+    if (control_is_command(message, length)) {
+        char control_reply[CONTROL_RESPONSE_MAX_LEN];
+        size_t control_reply_len = 0;
+        int handled = control_handle_message(device, &client->auth,
+                                             message, length,
+                                             control_reply,
+                                             sizeof(control_reply),
+                                             &control_reply_len);
+        if (handled < 0) {
+            return -1;
+        }
+        if (handled == 1) {
+            if (strcmp(control_reply, "OK|PASSWORD_CHANGED") == 0) {
+                printf("Control: device %s password changed by %s\n",
+                       device->id, client->auth.application_id);
+            } else {
+                printf("Control: device %s state changed (%s) by %s\n",
+                       device->id, device->is_on ? "ON" : "OFF",
+                       client->auth.application_id);
+            }
+            fflush(stdout);
+        }
+        return queue_reply(client, control_reply, (uint32_t)control_reply_len);
+    }
     return queue_reply(client, unsupported,
                        (uint32_t)(sizeof(unsupported) - 1U));
 }
 
 static int read_client(int socket_fd, struct client_state *client,
-                       const struct aquacare_device *device)
+                       struct aquacare_device *device)
 {
     unsigned char buffer[4096];
     ssize_t received = recv(socket_fd, buffer, sizeof(buffer), 0);
