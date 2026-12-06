@@ -187,10 +187,10 @@ gcc -Wall -Wextra -std=c11 -pthread tcp_stream.c device.c auth.c device_connecti
 ./device_client SEN-POND-01 127.0.0.1 9001
 ```
 
-## Điều khiển bật/tắt và đổi mật khẩu thiết bị
+## Điều khiển bật/tắt, đổi mật khẩu và thiết lập thông số thiết bị
 
-Module `control.h` và `control.c` xử lý hai lệnh điều khiển có xác thực token
-(`auth_session_validate()` kiểm tra `<APP_ID>` và `<TOKEN>` của phiên):
+Module `control.h` và `control.c` xử lý các lệnh điều khiển và cấu hình có xác
+thực token (`auth_session_validate()` kiểm tra `<APP_ID>` và `<TOKEN>` của phiên):
 
 - Bật/tắt thiết bị: `SET_POWER <APP_ID> <TOKEN> <ON|OFF>`
   - Phản hồi thành công: `OK|POWER|ON` hoặc `OK|POWER|OFF` (trạng thái mới được
@@ -198,12 +198,23 @@ Module `control.h` và `control.c` xử lý hai lệnh điều khiển có xác 
 - Đổi mật khẩu thiết bị: `CHANGE_PASS <APP_ID> <TOKEN> <OLD_PASSWORD> <NEW_PASSWORD>`
   - Phản hồi thành công: `OK|PASSWORD_CHANGED` (mật khẩu mới áp dụng ngay cho
     các lần xác thực mới); sai mật khẩu cũ trả `ERR|WRONG_PASSWORD`.
+- Thiết lập thông số bộ phận bơm nước (`WATER_PUMP`): `SET_PUMP <APP_ID> <TOKEN> <V> <T>`
+  - Lưu lượng `V` (m3/giờ, `(0, 10000]`) và thời gian bơm `T` (giờ, `(0, 168]`).
+  - Phản hồi thành công: `OK|PUMP|<V>|<T>`.
+- Thiết lập thông số quạt sục khí bề mặt (`AERATOR`): `SET_AERATOR <APP_ID> <TOKEN> <C> <HH:MM-HH:MM[,HH:MM-HH:MM...]>`
+  - Tốc độ quay `C` (vòng/phút, `(0, 10000]`) và danh sách khoảng thời gian trong ngày (tối đa 8 khoảng).
+  - Phản hồi thành công: `OK|AERATOR|<C>|<schedules>`.
+- Thiết lập thông số bộ cân bằng pH (`PH_BALANCER`): `SET_PH <APP_ID> <TOKEN> <Wca> <pHmin> [CURRENT_PH]`
+  - Lượng vôi bột `Wca` (kg, `(0, 1000]`) và ngưỡng `pHmin` (`(0, 14]`).
+  - Phản hồi thành công: `OK|PH_BALANCER|<Wca>|<pHmin>`.
+- Các lệnh gửi nhầm loại thiết bị trả về `ERR|WRONG_DEVICE_TYPE`, tham số sai trả về `ERR|INVALID_ARGUMENT`.
 
 Sau khi `device_connection_open()` chuyển sang `CONNECTED`, `device_client` hiển
 thị thông tin thiết bị hiện tại và mở phiên tương tác với các lệnh: `info`,
-`on`, `off`, `passwd`, `quit` (hoặc nhấn Enter để ngắt kết nối).
+`on`, `off`, `passwd`, `set-pump`, `set-aerator`, `set-ph`, `help`, `quit` (hoặc
+nhấn Enter để ngắt kết nối).
 
-Biên dịch và chạy kiểm thử điều khiển bật/tắt & đổi mật khẩu trên Ubuntu/Linux:
+Biên dịch và chạy kiểm thử điều khiển & thiết lập thông số trên Ubuntu/Linux:
 
 ```sh
 gcc -Wall -Wextra -std=c11 -pthread tcp_stream.c device.c auth.c control.c test_control.c -o test_control
@@ -222,6 +233,9 @@ Các hạng mục đã triển khai và kiểm thử trong repository:
 6. **Kết nối thiết bị (2 điểm)**: Quản lý kết nối phía controller theo vòng đời trạng thái, xác nhận Device ID qua `INFO`, timeout và phát hiện mất kết nối (`device_connection.h`, `device_connection.c`, `device_client.c`, `test_connection.c`).
 7. **Đổi mật khẩu thiết bị (1 điểm)**: Xác thực token và mật khẩu cũ qua lệnh `CHANGE_PASS`, cập nhật mật khẩu mới áp dụng cho các phiên sau (`control.h`, `control.c`, `device.c`, `device_server.c`, `device_client.c`, `test_control.c`).
 8. **Điều khiển bật/tắt thiết bị (1 điểm)**: Xác thực token qua lệnh `SET_POWER <APP_ID> <TOKEN> <ON|OFF>`, cập nhật trạng thái thiết bị đồng bộ trên `INFO` và gói tin quét UDP (`control.h`, `control.c`, `device.c`, `device_server.c`, `device_client.c`, `test_control.c`).
+9. **Thiết lập thông số bộ phận bơm nước (1 điểm)**: Lệnh `SET_PUMP <APP_ID> <TOKEN> <V> <T>` và lệnh client `set-pump` cập nhật lưu lượng và thời gian bơm (`control.h`, `control.c`, `device_server.c`, `device_client.c`, `test_control.c`).
+10. **Thiết lập thông số quạt sục khí bề mặt (1 điểm)**: Lệnh `SET_AERATOR <APP_ID> <TOKEN> <C> <schedules>` và lệnh client `set-aerator` cập nhật tốc độ quay và lịch hoạt động trong ngày (`control.h`, `control.c`, `device.c`, `device_server.c`, `device_client.c`, `test_control.c`).
+11. **Thiết lập thông số bộ cân bằng pH (1 điểm)**: Lệnh `SET_PH <APP_ID> <TOKEN> <Wca> <pHmin>` và lệnh client `set-ph` cập nhật lượng vôi bột và ngưỡng pH tối thiểu (`control.h`, `control.c`, `device_server.c`, `device_client.c`, `test_control.c`).
 
 Chạy toàn bộ các bộ kiểm thử nhanh trên Ubuntu/Linux:
 

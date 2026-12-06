@@ -5,6 +5,7 @@
 #include "tcp_stream.h"
 
 #include <errno.h>
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -332,12 +333,226 @@ cleanup:
     return result;
 }
 
+static int doubles_close(double a, double b)
+{
+    return fabs(a - b) < 1e-6;
+}
+
+static int test_parameter_setup_commands(void)
+{
+    struct aquacare_device pump;
+    struct aquacare_device aerator;
+    struct aquacare_device ph_balancer;
+    struct auth_session pump_session = { 0 };
+    struct auth_session aerator_session = { 0 };
+    struct auth_session ph_session = { 0 };
+    char app_id[AUTH_APPLICATION_ID_LENGTH + 1];
+    char req_buf[CONTROL_REQUEST_MAX_LEN + 1];
+    size_t req_len = 0;
+    char reply[CONTROL_RESPONSE_MAX_LEN];
+    size_t reply_len = 0;
+    struct control_request parsed;
+    struct device_time_window windows[DEVICE_MAX_SCHEDULES];
+    size_t window_count = 0;
+    double nan_val = NAN;
+    double inf_val = INFINITY;
+
+    if (device_parse_time_window_list("05:00-07:30,17:30-19:30", windows,
+                                      DEVICE_MAX_SCHEDULES, &window_count) < 0 ||
+        window_count != 2U ||
+        windows[0].start.hour != 5U || windows[0].end.minute != 30U ||
+        windows[1].start.hour != 17U || windows[1].end.minute != 30U ||
+        device_parse_time_window_list("", windows, DEVICE_MAX_SCHEDULES, &window_count) == 0 ||
+        device_parse_time_window_list("05:00-07:30,", windows, DEVICE_MAX_SCHEDULES, &window_count) == 0 ||
+        device_parse_time_window_list("05:00-07:30,,08:00-09:00", windows, DEVICE_MAX_SCHEDULES, &window_count) == 0 ||
+        device_parse_time_window_list("05:00-07:30,08:00-09:00", windows, 1U, &window_count) == 0 ||
+        device_parse_time_window_list("18:00-16:00", windows, DEVICE_MAX_SCHEDULES, &window_count) == 0) {
+        fprintf(stderr, "device_parse_time_window_list test failed\n");
+        return -1;
+    }
+
+    if (device_init_default(&pump, DEVICE_TYPE_WATER_PUMP, "PMP-SET-01",
+                            "pumpPw1", 9011U) < 0 ||
+        device_init_default(&aerator, DEVICE_TYPE_AERATOR, "AER-SET-01",
+                            "aerPw1", 9012U) < 0 ||
+        device_init_default(&ph_balancer, DEVICE_TYPE_PH_BALANCER, "PHB-SET-01",
+                            "phPw1", 9013U) < 0 ||
+        auth_application_id_generate(app_id) < 0 ||
+        auth_session_authenticate(&pump_session, app_id, "pumpPw1",
+                                  pump.password) != 1 ||
+        auth_session_authenticate(&aerator_session, app_id, "aerPw1",
+                                  aerator.password) != 1 ||
+        auth_session_authenticate(&ph_session, app_id, "phPw1",
+                                  ph_balancer.password) != 1) {
+        fprintf(stderr, "Failed initializing devices/sessions for param tests\n");
+        return -1;
+    }
+
+    /* 1. WATER_PUMP: build, parse, execute, reject invalid & wrong type */
+    if (control_build_set_pump_request(app_id, pump_session.token,
+                                       18.5, 2.5,
+                                       req_buf, sizeof(req_buf), &req_len) < 0 ||
+        !control_is_command(req_buf, req_len) ||
+        control_parse_request(req_buf, req_len, &parsed) < 0 ||
+        parsed.type != CONTROL_CMD_SET_PUMP ||
+        !doubles_close(parsed.flow_rate_m3_per_h, 18.5) ||
+        !doubles_close(parsed.duration_hours, 2.5) ||
+        control_handle_message(&pump, &pump_session, req_buf, req_len,
+                               reply, sizeof(reply), &reply_len) != 1 ||
+        strcmp(reply, "OK|PUMP|18.50|2.50") != 0 ||
+        !doubles_close(pump.params.water_pump.flow_rate_m3_per_h, 18.5) ||
+        !doubles_close(pump.params.water_pump.duration_hours, 2.5)) {
+        fprintf(stderr, "SET_PUMP valid flow failed\n");
+        return -1;
+    }
+    if (control_build_set_pump_request(app_id, aerator_session.token,
+                                       12.0, 1.0,
+                                       req_buf, sizeof(req_buf), &req_len) < 0 ||
+        control_handle_message(&aerator, &aerator_session, req_buf, req_len,
+                               reply, sizeof(reply), &reply_len) != 0 ||
+        strcmp(reply, "ERR|WRONG_DEVICE_TYPE") != 0) {
+        fprintf(stderr, "SET_PUMP on AERATOR was not rejected\n");
+        return -1;
+    }
+    if (control_build_set_pump_request(app_id, pump_session.token, 0.0, 1.0,
+                                       req_buf, sizeof(req_buf), &req_len) == 0 ||
+        control_build_set_pump_request(app_id, pump_session.token, 10001.0, 1.0,
+                                       req_buf, sizeof(req_buf), &req_len) == 0 ||
+        control_build_set_pump_request(app_id, pump_session.token, 10.0, 169.0,
+                                       req_buf, sizeof(req_buf), &req_len) == 0 ||
+        control_build_set_pump_request(app_id, pump_session.token, nan_val, 1.0,
+                                       req_buf, sizeof(req_buf), &req_len) == 0) {
+        fprintf(stderr, "Invalid SET_PUMP builder params accepted\n");
+        return -1;
+    }
+
+    int n = snprintf(req_buf, sizeof(req_buf), "SET_PUMP %s %s 12.5x 2",
+                     app_id, pump_session.token);
+    if (n <= 0 || control_handle_message(&pump, &pump_session, req_buf, (size_t)n,
+                                         reply, sizeof(reply), &reply_len) != 0 ||
+        strcmp(reply, "ERR|INVALID_ARGUMENT") != 0) {
+        fprintf(stderr, "Malformed SET_PUMP number was not rejected\n");
+        return -1;
+    }
+
+    /* 2. AERATOR: build, parse, execute, reject invalid & wrong type */
+    if (control_build_set_aerator_request(app_id, aerator_session.token,
+                                          160.0, windows, window_count,
+                                          req_buf, sizeof(req_buf), &req_len) < 0 ||
+        !control_is_command(req_buf, req_len) ||
+        control_parse_request(req_buf, req_len, &parsed) < 0 ||
+        parsed.type != CONTROL_CMD_SET_AERATOR ||
+        !doubles_close(parsed.speed_rpm, 160.0) ||
+        parsed.schedule_count != 2U ||
+        control_handle_message(&aerator, &aerator_session, req_buf, req_len,
+                               reply, sizeof(reply), &reply_len) != 1 ||
+        strcmp(reply, "OK|AERATOR|160.00|05:00-07:30,17:30-19:30") != 0 ||
+        !doubles_close(aerator.params.aerator.speed_rpm, 160.0) ||
+        aerator.params.aerator.schedule_count != 2U) {
+        fprintf(stderr, "SET_AERATOR valid flow failed\n");
+        return -1;
+    }
+    if (control_build_set_aerator_request(app_id, pump_session.token,
+                                          160.0, windows, window_count,
+                                          req_buf, sizeof(req_buf), &req_len) < 0 ||
+        control_handle_message(&pump, &pump_session, req_buf, req_len,
+                               reply, sizeof(reply), &reply_len) != 0 ||
+        strcmp(reply, "ERR|WRONG_DEVICE_TYPE") != 0) {
+        fprintf(stderr, "SET_AERATOR on WATER_PUMP was not rejected\n");
+        return -1;
+    }
+    struct device_time_window bad_win = { { 20U, 0U }, { 19U, 0U } };
+    if (control_build_set_aerator_request(app_id, aerator_session.token,
+                                          0.0, windows, window_count,
+                                          req_buf, sizeof(req_buf), &req_len) == 0 ||
+        control_build_set_aerator_request(app_id, aerator_session.token,
+                                          120.0, NULL, 1U,
+                                          req_buf, sizeof(req_buf), &req_len) == 0 ||
+        control_build_set_aerator_request(app_id, aerator_session.token,
+                                          120.0, &bad_win, 1U,
+                                          req_buf, sizeof(req_buf), &req_len) == 0) {
+        fprintf(stderr, "Invalid SET_AERATOR builder params accepted\n");
+        return -1;
+    }
+
+    /* 3. PH_BALANCER: build, parse (5 & 6 tokens), execute, reject invalid & wrong type */
+    if (control_build_set_ph_request(app_id, ph_session.token,
+                                     3.5, 7.2,
+                                     req_buf, sizeof(req_buf), &req_len) < 0 ||
+        !control_is_command(req_buf, req_len) ||
+        control_parse_request(req_buf, req_len, &parsed) < 0 ||
+        parsed.type != CONTROL_CMD_SET_PH ||
+        parsed.has_current_ph != false ||
+        !doubles_close(parsed.lime_kg, 3.5) ||
+        !doubles_close(parsed.ph_min, 7.2) ||
+        control_handle_message(&ph_balancer, &ph_session, req_buf, req_len,
+                               reply, sizeof(reply), &reply_len) != 1 ||
+        strcmp(reply, "OK|PH_BALANCER|3.50|7.20") != 0 ||
+        !doubles_close(ph_balancer.params.ph_balancer.lime_kg, 3.5) ||
+        !doubles_close(ph_balancer.params.ph_balancer.ph_min, 7.2) ||
+        !doubles_close(ph_balancer.params.ph_balancer.current_ph, 7.5)) {
+        fprintf(stderr, "SET_PH 5-token flow failed\n");
+        return -1;
+    }
+
+    n = snprintf(req_buf, sizeof(req_buf), "SET_PH %s %s 4.25 6.9 6.7",
+                 app_id, ph_session.token);
+    if (n <= 0 ||
+        control_handle_message(&ph_balancer, &ph_session, req_buf, (size_t)n,
+                               reply, sizeof(reply), &reply_len) != 1 ||
+        strcmp(reply, "OK|PH_BALANCER|4.25|6.90") != 0 ||
+        !doubles_close(ph_balancer.params.ph_balancer.lime_kg, 4.25) ||
+        !doubles_close(ph_balancer.params.ph_balancer.ph_min, 6.9) ||
+        !doubles_close(ph_balancer.params.ph_balancer.current_ph, 6.7)) {
+        fprintf(stderr, "SET_PH 6-token flow failed\n");
+        return -1;
+    }
+
+    if (control_build_set_ph_request(app_id, pump_session.token,
+                                     2.5, 7.0,
+                                     req_buf, sizeof(req_buf), &req_len) < 0 ||
+        control_handle_message(&pump, &pump_session, req_buf, req_len,
+                               reply, sizeof(reply), &reply_len) != 0 ||
+        strcmp(reply, "ERR|WRONG_DEVICE_TYPE") != 0) {
+        fprintf(stderr, "SET_PH on WATER_PUMP was not rejected\n");
+        return -1;
+    }
+    if (control_build_set_ph_request(app_id, ph_session.token, 0.0, 7.0,
+                                     req_buf, sizeof(req_buf), &req_len) == 0 ||
+        control_build_set_ph_request(app_id, ph_session.token, 1001.0, 7.0,
+                                     req_buf, sizeof(req_buf), &req_len) == 0 ||
+        control_build_set_ph_request(app_id, ph_session.token, 2.0, 14.5,
+                                     req_buf, sizeof(req_buf), &req_len) == 0 ||
+        control_build_set_ph_request(app_id, ph_session.token, inf_val, 7.0,
+                                     req_buf, sizeof(req_buf), &req_len) == 0) {
+        fprintf(stderr, "Invalid SET_PH builder params accepted\n");
+        return -1;
+    }
+
+    n = snprintf(req_buf, sizeof(req_buf), "SET_PH %s %s 2.5 7.0 15.0",
+                 app_id, ph_session.token);
+    if (n <= 0 ||
+        control_handle_message(&ph_balancer, &ph_session, req_buf, (size_t)n,
+                               reply, sizeof(reply), &reply_len) != 0 ||
+        strcmp(reply, "ERR|INVALID_ARGUMENT") != 0) {
+        fprintf(stderr, "Out-of-range current_ph was not rejected\n");
+        return -1;
+    }
+
+    control_request_clear(&parsed);
+    auth_session_revoke(&pump_session);
+    auth_session_revoke(&aerator_session);
+    auth_session_revoke(&ph_session);
+    return 0;
+}
+
 int main(void)
 {
     if (test_device_power_and_password_helpers() < 0 ||
         test_control_codec() < 0 ||
         test_authenticated_execution_flow() < 0 ||
-        test_stream_framing_integration() < 0) {
+        test_stream_framing_integration() < 0 ||
+        test_parameter_setup_commands() < 0) {
         return EXIT_FAILURE;
     }
 
