@@ -96,7 +96,7 @@ Module `device.h` và `device.c` định nghĩa cấu trúc dữ liệu `struct 
 - `WATER_PUMP` (`PMP`): Bộ phận bơm nước — mặc định tắt (`OFF`), lưu lượng `V = 10.0 m3/giờ`, thời gian bơm `T = 1.0 giờ`.
 - `AERATOR` (`AER`): Quạt sục khí bề mặt — mặc định tắt (`OFF`), tốc độ `C = 120.0 vòng/phút`, lịch mặc định `05:00-07:00`, `17:00-19:00`.
 - `PH_BALANCER` (`PHB`): Bộ cân bằng pH — mặc định tắt (`OFF`), lượng vôi `Wca = 2.5 kg`, ngưỡng `pHmin = 7.0`, pH hiện tại `7.5`.
-- `AUTO_FEEDER` (`FDR`): Máy cho ăn tự động — mặc định tắt (`OFF`), lượng thức ăn `Wf = 1.5 kg`, thời điểm mặc định `07:00`, `17:00`.
+- `AUTO_FEEDER` (`FDR`): Máy cho ăn tự động — mặc định tắt (`OFF`), hai lịch mặc định `07:00` và `17:00`, mỗi lần `Wf = 1.5 kg`.
 
 Biên dịch và chạy kiểm thử khởi tạo thiết bị trên Ubuntu/Linux:
 
@@ -207,12 +207,28 @@ thực token (`auth_session_validate()` kiểm tra `<APP_ID>` và `<TOKEN>` củ
 - Thiết lập thông số bộ cân bằng pH (`PH_BALANCER`): `SET_PH <APP_ID> <TOKEN> <Wca> <pHmin> [CURRENT_PH]`
   - Lượng vôi bột `Wca` (kg, `(0, 1000]`) và ngưỡng `pHmin` (`(0, 14]`).
   - Phản hồi thành công: `OK|PH_BALANCER|<Wca>|<pHmin>`.
+- Thiết lập lịch máy cho ăn tự động (`AUTO_FEEDER`): `SET_FEED <APP_ID> <TOKEN> <HH:MM> <Wf>`
+  - `Wf` là lượng thức ăn cho riêng thời điểm đó (kg, `(0, 1000]`); tối đa 8 thời điểm.
+  - Gửi lại cùng `HH:MM` sẽ cập nhật lượng thức ăn của lịch đã có; thời điểm trùng không tạo lịch mới.
+  - Phản hồi thành công: `OK|FEED|<HH:MM>|<Wf>`; thiết bị khác loại trả `ERR|WRONG_DEVICE_TYPE`.
+  - Server kiểm tra lịch bằng giờ địa phương của hệ thống, mô phỏng mỗi lịch tối đa một lần/ngày và in kết quả ra terminal.
 - Các lệnh gửi nhầm loại thiết bị trả về `ERR|WRONG_DEVICE_TYPE`, tham số sai trả về `ERR|INVALID_ARGUMENT`.
 
 Sau khi `device_connection_open()` chuyển sang `CONNECTED`, `device_client` hiển
 thị thông tin thiết bị hiện tại và mở phiên tương tác với các lệnh: `info`,
-`on`, `off`, `passwd`, `set-pump`, `set-aerator`, `set-ph`, `help`, `quit` (hoặc
-nhấn Enter để ngắt kết nối).
+`on`, `off`, `passwd`, `set-pump`, `set-aerator`, `set-ph`, `set-feed`, `help`,
+`quit` (hoặc nhấn Enter để ngắt kết nối). Lệnh `set-feed <HH:MM> <Wf>` sử dụng
+token của phiên đang kết nối; có thể nhập lệnh không tham số để được hỏi lần
+lượt thời điểm và lượng thức ăn. Ví dụ:
+
+```text
+set-feed 08:00 0.5
+set-feed 17:30 1.0
+```
+
+Hai lệnh trên thêm hoặc cập nhật hai lịch độc lập; thiết bị sẽ mô phỏng cho ăn
+đúng thời điểm bằng giờ hệ thống và in Device ID, thời điểm cùng Wf trên terminal
+Device Server.
 
 Biên dịch và chạy kiểm thử điều khiển & thiết lập thông số trên Ubuntu/Linux:
 
@@ -236,6 +252,7 @@ Các hạng mục đã triển khai và kiểm thử trong repository:
 9. **Thiết lập thông số bộ phận bơm nước (1 điểm)**: Lệnh `SET_PUMP <APP_ID> <TOKEN> <V> <T>` và lệnh client `set-pump` cập nhật lưu lượng và thời gian bơm (`control.h`, `control.c`, `device_server.c`, `device_client.c`, `test_control.c`).
 10. **Thiết lập thông số quạt sục khí bề mặt (1 điểm)**: Lệnh `SET_AERATOR <APP_ID> <TOKEN> <C> <schedules>` và lệnh client `set-aerator` cập nhật tốc độ quay và lịch hoạt động trong ngày (`control.h`, `control.c`, `device.c`, `device_server.c`, `device_client.c`, `test_control.c`).
 11. **Thiết lập thông số bộ cân bằng pH (1 điểm)**: Lệnh `SET_PH <APP_ID> <TOKEN> <Wca> <pHmin>` và lệnh client `set-ph` cập nhật lượng vôi bột và ngưỡng pH tối thiểu (`control.h`, `control.c`, `device_server.c`, `device_client.c`, `test_control.c`).
+12. **Thiết lập thông số máy cho ăn tự động (1 điểm)**: Lệnh `SET_FEED <APP_ID> <TOKEN> <HH:MM> <Wf>` và client `set-feed` thêm/cập nhật lịch riêng theo thời điểm, giới hạn 8 lịch và mô phỏng một lần mỗi ngày (`device.h`, `device.c`, `control.h`, `control.c`, `device_server.c`, `device_client.c`, `test_device.c`, `test_control.c`).
 
 Chạy toàn bộ các bộ kiểm thử nhanh trên Ubuntu/Linux:
 
@@ -247,3 +264,15 @@ gcc -Wall -Wextra -std=c11 -pthread tcp_stream.c device.c auth.c test_auth.c -o 
 gcc -Wall -Wextra -std=c11 -pthread tcp_stream.c device.c auth.c device_connection.c test_connection.c -o test_connection && ./test_connection
 gcc -Wall -Wextra -std=c11 -pthread tcp_stream.c device.c auth.c control.c test_control.c -o test_control && ./test_control
 ```
+
+Sau khi build `device_server` và `device_client` theo các lệnh phía trên, chạy thử
+máy cho ăn và Controller trong hai terminal:
+
+```sh
+./device_server --type auto_feeder --id FDR-POND-01 --port 9005 --password "$DEVICE_PASSWORD"
+./device_client FDR-POND-01 127.0.0.1 9005
+```
+
+Trong phiên client, nhập `set-feed 08:00 0.5` và `set-feed 17:30 1.0`.
+Để kiểm tra mô phỏng ngay, có thể thiết lập thời điểm hiện tại theo giờ địa
+phương; mỗi lịch chỉ được kích hoạt một lần trong ngày.

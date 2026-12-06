@@ -319,6 +319,32 @@ int control_build_set_ph_request(const char *application_id,
     return finalize_request_buffer(written, buffer_size, out_length);
 }
 
+int control_build_set_feed_request(const char *application_id,
+                                   const char *token,
+                                   struct device_time_point feed_time,
+                                   double feed_kg,
+                                   char *buffer,
+                                   size_t buffer_size,
+                                   size_t *out_length)
+{
+    int written;
+
+    if (!is_hex_string_len(application_id, AUTH_APPLICATION_ID_LENGTH) ||
+        !auth_token_is_valid(token) ||
+        !device_time_point_is_valid(feed_time) ||
+        !is_open_low_range(feed_kg, 0.0, 1000.0) ||
+        buffer == NULL || buffer_size == 0U) {
+        errno = EINVAL;
+        return -1;
+    }
+
+    written = snprintf(buffer, buffer_size, "SET_FEED %s %s %02u:%02u %.6g",
+                       application_id, token,
+                       (unsigned int)feed_time.hour,
+                       (unsigned int)feed_time.minute, feed_kg);
+    return finalize_request_buffer(written, buffer_size, out_length);
+}
+
 int control_is_command(const void *message, size_t length)
 {
     static const char *const commands[] = {
@@ -326,7 +352,8 @@ int control_is_command(const void *message, size_t length)
         "CHANGE_PASS",
         "SET_PUMP",
         "SET_AERATOR",
-        "SET_PH"
+        "SET_PH",
+        "SET_FEED"
     };
     const unsigned char *bytes = message;
 
@@ -440,6 +467,16 @@ int control_parse_request(const void *message,
             out_req->has_current_ph = true;
         }
         out_req->type = CONTROL_CMD_SET_PH;
+        result = 0;
+    } else if (strcmp(tokens[0], "SET_FEED") == 0) {
+        if (token_count != 5U ||
+            device_parse_time_point(tokens[3], &out_req->feed_time) < 0 ||
+            parse_strict_double(tokens[4], &out_req->feed_kg) < 0 ||
+            !is_open_low_range(out_req->feed_kg, 0.0, 1000.0)) {
+            errno = EINVAL;
+            goto cleanup;
+        }
+        out_req->type = CONTROL_CMD_SET_FEED;
         result = 0;
     } else {
         errno = EINVAL;
@@ -580,6 +617,38 @@ int control_execute_request(struct aquacare_device *device,
         snprintf(reply, sizeof(reply), "OK|PH_BALANCER|%.2f|%.2f",
                  device->params.ph_balancer.lime_kg,
                  device->params.ph_balancer.ph_min);
+        if (write_response_text(response, response_size, out_length, reply) < 0) {
+            return -1;
+        }
+        return 1;
+    }
+
+    case CONTROL_CMD_SET_FEED: {
+        int set_result;
+        int written;
+
+        if (device->type != DEVICE_TYPE_AUTO_FEEDER) {
+            return write_response_text(response, response_size, out_length,
+                                       "ERR|WRONG_DEVICE_TYPE");
+        }
+        set_result = device_set_auto_feeder_schedule(
+            device, req->feed_time, req->feed_kg);
+        if (set_result < 0) {
+            if (errno == ENOSPC) {
+                return write_response_text(response, response_size, out_length,
+                                           "ERR|SCHEDULE_FULL");
+            }
+            return write_response_text(response, response_size, out_length,
+                                       "ERR|INVALID_ARGUMENT");
+        }
+        written = snprintf(reply, sizeof(reply), "OK|FEED|%02u:%02u|%.2f",
+                           (unsigned int)req->feed_time.hour,
+                           (unsigned int)req->feed_time.minute,
+                           req->feed_kg);
+        if (written < 0 || (size_t)written >= sizeof(reply)) {
+            errno = ENOSPC;
+            return -1;
+        }
         if (write_response_text(response, response_size, out_length, reply) < 0) {
             return -1;
         }

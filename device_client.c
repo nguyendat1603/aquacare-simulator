@@ -159,9 +159,15 @@ static int send_and_print_reply(int socket_fd, const void *payload,
     if (reply_length > 0U) {
         const char *text = reply;
 
-        fwrite(text, 1U, reply_length, stdout);
-        if (text[reply_length - 1U] != '\n') {
-            putchar('\n');
+        if (reply_length >= 8U &&
+            memcmp(text, "OK|FEED|", 8U) == 0) {
+            printf("Feeding schedule configured successfully: %.*s\n",
+                   (int)(reply_length - 8U), text + 8U);
+        } else {
+            fwrite(text, 1U, reply_length, stdout);
+            if (text[reply_length - 1U] != '\n') {
+                putchar('\n');
+            }
         }
         memset(reply, 0, reply_length);
     }
@@ -404,6 +410,49 @@ static int handle_set_ph_command(const struct device_connection *connection,
     return send_control_request(connection->socket_fd, request, request_len);
 }
 
+static int handle_set_feed_command(const struct device_connection *connection,
+                                   size_t argc, char *const *argv)
+{
+    char time_buf[16];
+    char feed_buf[64];
+    const char *time_str;
+    const char *feed_str;
+    struct device_time_point feed_time;
+    double feed_kg = 0.0;
+    char request[CONTROL_REQUEST_MAX_LEN + 1U];
+    size_t request_len = 0;
+
+    if (argc == 3U) {
+        time_str = argv[1];
+        feed_str = argv[2];
+    } else if (argc == 1U) {
+        if (prompt_line("Feeding time (HH:MM): ", time_buf,
+                        sizeof(time_buf)) < 0 ||
+            prompt_line("Feed amount Wf (kg): ", feed_buf,
+                        sizeof(feed_buf)) < 0) {
+            puts("Cancelled.");
+            return 0;
+        }
+        time_str = time_buf;
+        feed_str = feed_buf;
+    } else {
+        puts("Usage: set-feed <HH:MM> <feed_kg>");
+        return 0;
+    }
+
+    if (device_parse_time_point(time_str, &feed_time) < 0 ||
+        parse_double_value(feed_str, &feed_kg) < 0 ||
+        control_build_set_feed_request(connection->application_id,
+                                       connection->token,
+                                       feed_time, feed_kg,
+                                       request, sizeof(request),
+                                       &request_len) < 0) {
+        puts("Invalid feeding parameters (time HH:MM; Wf in (0, 1000] kg).");
+        return 0;
+    }
+    return send_control_request(connection->socket_fd, request, request_len);
+}
+
 static void print_command_help(void)
 {
     puts("Commands:\n"
@@ -413,6 +462,7 @@ static void print_command_help(void)
          "  set-pump [<V> <T>]                        Set pump flow & hours\n"
          "  set-aerator [<C> <HH:MM-HH:MM,...>]       Set aerator rpm & schedules\n"
          "  set-ph [<Wca> <pHmin>]                    Set lime kg & pHmin\n"
+         "  set-feed [<HH:MM> <Wf>]                   Set or update a feeding time\n"
          "  help                                      Show this help\n"
          "  quit (or press Enter)                     Disconnect");
 }
@@ -424,7 +474,7 @@ static int wait_for_session(struct device_connection *connection)
         return -1;
     }
 
-    puts("Commands: info | on | off | passwd | set-pump | set-aerator | set-ph | help | quit");
+    puts("Commands: info | on | off | passwd | set-pump | set-aerator | set-ph | set-feed | help | quit");
     fputs("> ", stdout);
     fflush(stdout);
 
@@ -524,6 +574,11 @@ static int wait_for_session(struct device_connection *connection)
                 }
             } else if (strcmp(tokens[0], "set-ph") == 0) {
                 if (handle_set_ph_command(connection, argc_cmd, tokens) < 0) {
+                    device_connection_close(connection);
+                    return -1;
+                }
+            } else if (strcmp(tokens[0], "set-feed") == 0) {
+                if (handle_set_feed_command(connection, argc_cmd, tokens) < 0) {
                     device_connection_close(connection);
                     return -1;
                 }

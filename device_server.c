@@ -16,6 +16,7 @@
 #include <string.h>
 #include <sys/select.h>
 #include <sys/socket.h>
+#include <time.h>
 #include <unistd.h>
 
 #define CLIENT_OUTPUT_LIMIT (4U * (TCP_STREAM_MAX_MESSAGE_SIZE + 4U))
@@ -584,6 +585,11 @@ static int handle_tcp_command(struct client_state *client,
                        device->params.ph_balancer.lime_kg,
                        device->params.ph_balancer.ph_min,
                        client->auth.application_id);
+            } else if (strncmp(control_reply, "OK|FEED|", 8U) == 0) {
+                printf("Control: device %s feeding schedule updated "
+                       "(%s) by %s\n",
+                       device->id, control_reply + 8U,
+                       client->auth.application_id);
             }
             fflush(stdout);
         }
@@ -720,6 +726,54 @@ static void accept_clients(int listener, struct client_state *clients)
     }
 }
 
+static int simulate_scheduled_feeding(
+    const struct aquacare_device *device,
+    int last_fed_day[DEVICE_MAX_FEED_TIMES])
+{
+    time_t current_time;
+    struct tm local_time;
+    struct device_time_point now;
+    size_t schedule_index = 0;
+    int day_key;
+    int due;
+
+    if (device->type != DEVICE_TYPE_AUTO_FEEDER) {
+        return 0;
+    }
+
+    errno = 0;
+    current_time = time(NULL);
+    if (current_time == (time_t)-1) {
+        if (errno == 0) {
+            errno = EIO;
+        }
+        return -1;
+    }
+    if (localtime_r(&current_time, &local_time) == NULL) {
+        if (errno == 0) {
+            errno = EOVERFLOW;
+        }
+        return -1;
+    }
+
+    now.hour = (uint8_t)local_time.tm_hour;
+    now.minute = (uint8_t)local_time.tm_min;
+    day_key = local_time.tm_year * 366 + local_time.tm_yday + 1;
+    due = device_auto_feeder_schedule_due(device, now, day_key,
+                                          last_fed_day, &schedule_index);
+    if (due < 0) {
+        return -1;
+    }
+    if (due == 1) {
+        printf("Auto feeding: device %s at %02u:%02u, Wf=%.2f kg\n",
+               device->id, (unsigned int)now.hour,
+               (unsigned int)now.minute,
+               device->params.auto_feeder.feed_amounts_kg[schedule_index]);
+        fflush(stdout);
+    }
+    return 0;
+}
+
 static int open_tcp_listener(uint16_t port)
 {
     int listener;
@@ -763,6 +817,7 @@ int main(int argc, char **argv)
     struct cli_overrides opts;
     struct aquacare_device device;
     struct client_state clients[FD_SETSIZE] = { 0 };
+    int last_fed_day[DEVICE_MAX_FEED_TIMES] = { 0 };
     struct sigaction action;
     int cli_status;
     int tcp_listener = -1;
@@ -813,6 +868,7 @@ int main(int argc, char **argv)
     while (!stop_requested) {
         fd_set read_set;
         fd_set write_set;
+        struct timeval timeout;
         int max_fd = tcp_listener > udp_discovery_fd ?
                          tcp_listener : udp_discovery_fd;
         int ready;
@@ -834,7 +890,9 @@ int main(int argc, char **argv)
             }
         }
 
-        ready = select(max_fd + 1, &read_set, &write_set, NULL, NULL);
+        timeout.tv_sec = 1;
+        timeout.tv_usec = 0;
+        ready = select(max_fd + 1, &read_set, &write_set, NULL, &timeout);
         if (ready < 0) {
             if (errno == EINTR) {
                 continue;
@@ -879,6 +937,11 @@ int main(int argc, char **argv)
                 !write_client(fd, client)) {
                 clear_client(client, fd);
             }
+        }
+        if (simulate_scheduled_feeding(&device, last_fed_day) < 0) {
+            perror("simulate_scheduled_feeding");
+            exit_status = EXIT_FAILURE;
+            break;
         }
     }
 

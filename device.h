@@ -60,6 +60,7 @@ struct ph_balancer_params {
 struct auto_feeder_params {
     double feed_kg;
     struct device_time_point feed_times[DEVICE_MAX_FEED_TIMES];
+    double feed_amounts_kg[DEVICE_MAX_FEED_TIMES];
     size_t feed_time_count;
 };
 
@@ -130,6 +131,15 @@ int device_set_auto_feeder_params(struct aquacare_device *device,
                                   double feed_kg,
                                   const struct device_time_point *times,
                                   size_t time_count);
+int device_set_auto_feeder_schedule(struct aquacare_device *device,
+                                    struct device_time_point time,
+                                    double feed_kg);
+int device_auto_feeder_schedule_due(
+    const struct aquacare_device *device,
+    struct device_time_point now,
+    int day_key,
+    int last_fed_day[DEVICE_MAX_FEED_TIMES],
+    size_t *out_schedule_index);
 
 int device_validate(const struct aquacare_device *device);
 int device_format_summary(const struct aquacare_device *device,

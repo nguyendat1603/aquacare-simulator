@@ -449,9 +449,11 @@ static void set_type_defaults(struct aquacare_device *device)
         device->params.auto_feeder.feed_times[0] = (struct device_time_point){
             7U, 0U
         };
+        device->params.auto_feeder.feed_amounts_kg[0] = 1.5;
         device->params.auto_feeder.feed_times[1] = (struct device_time_point){
             17U, 0U
         };
+        device->params.auto_feeder.feed_amounts_kg[1] = 1.5;
         break;
     default:
         break;
@@ -638,6 +640,8 @@ int device_set_auto_feeder_params(struct aquacare_device *device,
                                   const struct device_time_point *times,
                                   size_t time_count)
 {
+    struct device_time_point validated_times[DEVICE_MAX_FEED_TIMES];
+
     if (device == NULL || device->type != DEVICE_TYPE_AUTO_FEEDER ||
         !is_finite_open_low_range(feed_kg, 0.0, 1000.0) ||
         times == NULL || time_count == 0U ||
@@ -650,14 +654,92 @@ int device_set_auto_feeder_params(struct aquacare_device *device,
             errno = EINVAL;
             return -1;
         }
+        for (size_t j = 0; j < i; ++j) {
+            if (times[i].hour == times[j].hour &&
+                times[i].minute == times[j].minute) {
+                errno = EINVAL;
+                return -1;
+            }
+        }
     }
 
+    memcpy(validated_times, times, time_count * sizeof(times[0]));
     device->params.auto_feeder.feed_kg = feed_kg;
     device->params.auto_feeder.feed_time_count = time_count;
     memset(device->params.auto_feeder.feed_times, 0,
            sizeof(device->params.auto_feeder.feed_times));
-    memcpy(device->params.auto_feeder.feed_times, times,
-           time_count * sizeof(times[0]));
+    memset(device->params.auto_feeder.feed_amounts_kg, 0,
+           sizeof(device->params.auto_feeder.feed_amounts_kg));
+    memcpy(device->params.auto_feeder.feed_times, validated_times,
+           time_count * sizeof(validated_times[0]));
+    for (size_t i = 0; i < time_count; ++i) {
+        device->params.auto_feeder.feed_amounts_kg[i] = feed_kg;
+    }
+    return 0;
+}
+
+int device_set_auto_feeder_schedule(struct aquacare_device *device,
+                                    struct device_time_point time,
+                                    double feed_kg)
+{
+    if (device == NULL || device->type != DEVICE_TYPE_AUTO_FEEDER ||
+        !device_time_point_is_valid(time) ||
+        !is_finite_open_low_range(feed_kg, 0.0, 1000.0) ||
+        device->params.auto_feeder.feed_time_count > DEVICE_MAX_FEED_TIMES) {
+        errno = EINVAL;
+        return -1;
+    }
+
+    for (size_t i = 0; i < device->params.auto_feeder.feed_time_count; ++i) {
+        struct device_time_point *scheduled =
+            &device->params.auto_feeder.feed_times[i];
+
+        if (scheduled->hour == time.hour &&
+            scheduled->minute == time.minute) {
+            device->params.auto_feeder.feed_kg = feed_kg;
+            device->params.auto_feeder.feed_amounts_kg[i] = feed_kg;
+            return 0;
+        }
+    }
+    if (device->params.auto_feeder.feed_time_count >= DEVICE_MAX_FEED_TIMES) {
+        errno = ENOSPC;
+        return -1;
+    }
+
+    size_t index = device->params.auto_feeder.feed_time_count;
+    device->params.auto_feeder.feed_kg = feed_kg;
+    device->params.auto_feeder.feed_times[index] = time;
+    device->params.auto_feeder.feed_amounts_kg[index] = feed_kg;
+    ++device->params.auto_feeder.feed_time_count;
+    return 0;
+}
+
+int device_auto_feeder_schedule_due(
+    const struct aquacare_device *device,
+    struct device_time_point now,
+    int day_key,
+    int last_fed_day[DEVICE_MAX_FEED_TIMES],
+    size_t *out_schedule_index)
+{
+    if (device == NULL || device->type != DEVICE_TYPE_AUTO_FEEDER ||
+        !device_time_point_is_valid(now) || last_fed_day == NULL ||
+        out_schedule_index == NULL ||
+        device->params.auto_feeder.feed_time_count > DEVICE_MAX_FEED_TIMES) {
+        errno = EINVAL;
+        return -1;
+    }
+
+    for (size_t i = 0; i < device->params.auto_feeder.feed_time_count; ++i) {
+        const struct device_time_point *scheduled =
+            &device->params.auto_feeder.feed_times[i];
+
+        if (scheduled->hour == now.hour && scheduled->minute == now.minute &&
+            last_fed_day[i] != day_key) {
+            last_fed_day[i] = day_key;
+            *out_schedule_index = i;
+            return 1;
+        }
+    }
     return 0;
 }
 
@@ -733,9 +815,21 @@ int device_validate(const struct aquacare_device *device)
         }
         for (size_t i = 0; i < device->params.auto_feeder.feed_time_count; ++i) {
             if (!device_time_point_is_valid(
-                    device->params.auto_feeder.feed_times[i])) {
+                    device->params.auto_feeder.feed_times[i]) ||
+                !is_finite_open_low_range(
+                    device->params.auto_feeder.feed_amounts_kg[i],
+                    0.0, 1000.0)) {
                 errno = EINVAL;
                 return -1;
+            }
+            for (size_t j = 0; j < i; ++j) {
+                if (device->params.auto_feeder.feed_times[i].hour ==
+                        device->params.auto_feeder.feed_times[j].hour &&
+                    device->params.auto_feeder.feed_times[i].minute ==
+                        device->params.auto_feeder.feed_times[j].minute) {
+                    errno = EINVAL;
+                    return -1;
+                }
             }
         }
         return 0;
@@ -826,8 +920,8 @@ int device_format_summary(const struct aquacare_device *device,
 
     case DEVICE_TYPE_AUTO_FEEDER:
         if (append_fmt(buffer, buffer_size, &offset,
-                       "  Feed (Wf)      : %.2f kg\n"
-                       "  Feed Times     : ",
+                       "  Feed (Wf)      : %.2f kg (most recently configured)\n"
+                       "  Feed Schedule  : ",
                        device->params.auto_feeder.feed_kg) < 0) {
             return -1;
         }
@@ -836,10 +930,11 @@ int device_format_summary(const struct aquacare_device *device,
                 &device->params.auto_feeder.feed_times[i];
 
             if (append_fmt(buffer, buffer_size, &offset,
-                           "%s%02u:%02u",
+                           "%s%02u:%02u (%.2f kg)",
                            i > 0 ? ", " : "",
                            (unsigned int)t->hour,
-                           (unsigned int)t->minute) < 0) {
+                           (unsigned int)t->minute,
+                           device->params.auto_feeder.feed_amounts_kg[i]) < 0) {
                 return -1;
             }
         }

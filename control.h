@@ -16,7 +16,8 @@ enum control_command_type {
     CONTROL_CMD_CHANGE_PASS = 2,
     CONTROL_CMD_SET_PUMP = 3,
     CONTROL_CMD_SET_AERATOR = 4,
-    CONTROL_CMD_SET_PH = 5
+    CONTROL_CMD_SET_PH = 5,
+    CONTROL_CMD_SET_FEED = 6
 };
 
 struct control_request {
@@ -35,6 +36,8 @@ struct control_request {
     double ph_min;
     bool has_current_ph;
     double current_ph;
+    struct device_time_point feed_time;
+    double feed_kg;
 };
 
 void control_request_clear(struct control_request *req);
@@ -78,6 +81,14 @@ int control_build_set_ph_request(const char *application_id,
                                  char *buffer,
                                  size_t buffer_size,
                                  size_t *out_length);
+
+int control_build_set_feed_request(const char *application_id,
+                                   const char *token,
+                                   struct device_time_point feed_time,
+                                   double feed_kg,
+                                   char *buffer,
+                                   size_t buffer_size,
+                                   size_t *out_length);
 
 int control_is_command(const void *message, size_t length);
 

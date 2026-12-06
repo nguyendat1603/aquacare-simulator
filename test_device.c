@@ -82,7 +82,9 @@ static int test_default_initialization(void)
         !doubles_close(dev.params.auto_feeder.feed_kg, 1.5) ||
         dev.params.auto_feeder.feed_time_count != 2U ||
         dev.params.auto_feeder.feed_times[0].hour != 7U ||
+        !doubles_close(dev.params.auto_feeder.feed_amounts_kg[0], 1.5) ||
         dev.params.auto_feeder.feed_times[1].hour != 17U ||
+        !doubles_close(dev.params.auto_feeder.feed_amounts_kg[1], 1.5) ||
         device_validate(&dev) < 0) {
         fprintf(stderr, "AUTO_FEEDER default init failed\n");
         return -1;
@@ -340,12 +342,87 @@ static int test_summary_and_type_parsing(void)
     return 0;
 }
 
+static int test_auto_feeder_schedule_updates_and_trigger_once(void)
+{
+    struct aquacare_device feeder;
+    struct device_time_point feed_time = { 7U, 0U };
+    struct device_time_point new_time = { 12U, 15U };
+    struct device_time_point invalid_time = { 24U, 0U };
+    struct device_time_point full_schedule[DEVICE_MAX_FEED_TIMES];
+    struct device_time_point duplicate_schedule[2] = {
+        { 6U, 0U }, { 6U, 0U }
+    };
+    int last_fed_day[DEVICE_MAX_FEED_TIMES] = { 0 };
+    size_t schedule_index = 0;
+
+    if (device_init_default(&feeder, DEVICE_TYPE_AUTO_FEEDER,
+                            "FDR-SCHEDULE-01", NULL, 9005U) < 0 ||
+        device_set_auto_feeder_schedule(&feeder, feed_time, 0.75) < 0 ||
+        feeder.params.auto_feeder.feed_time_count != 2U ||
+        !doubles_close(feeder.params.auto_feeder.feed_amounts_kg[0], 0.75) ||
+        device_set_auto_feeder_schedule(&feeder, new_time, 2.25) < 0 ||
+        feeder.params.auto_feeder.feed_time_count != 3U ||
+        !doubles_close(feeder.params.auto_feeder.feed_amounts_kg[2], 2.25) ||
+        device_set_auto_feeder_schedule(&feeder, invalid_time, 1.0) == 0 ||
+        device_set_auto_feeder_schedule(&feeder, new_time, 0.0) == 0 ||
+        feeder.params.auto_feeder.feed_time_count != 3U ||
+        !doubles_close(feeder.params.auto_feeder.feed_amounts_kg[2], 2.25) ||
+        device_validate(&feeder) < 0) {
+        fprintf(stderr, "Auto feeder schedule update validation failed\n");
+        return -1;
+    }
+
+    if (device_set_auto_feeder_params(
+            &feeder, 2.0, feeder.params.auto_feeder.feed_times,
+            feeder.params.auto_feeder.feed_time_count) < 0 ||
+        feeder.params.auto_feeder.feed_times[0].hour != 7U ||
+        feeder.params.auto_feeder.feed_times[1].hour != 17U ||
+        !doubles_close(feeder.params.auto_feeder.feed_amounts_kg[0], 2.0)) {
+        fprintf(stderr, "Aliased auto feeder schedule parameters failed\n");
+        return -1;
+    }
+
+    if (device_auto_feeder_schedule_due(
+            &feeder, feed_time, 20261206, last_fed_day,
+            &schedule_index) != 1 ||
+        schedule_index != 0U ||
+        device_auto_feeder_schedule_due(
+            &feeder, feed_time, 20261206, last_fed_day,
+            &schedule_index) != 0 ||
+        device_auto_feeder_schedule_due(
+            &feeder, feed_time, 20261207, last_fed_day,
+            &schedule_index) != 1) {
+        fprintf(stderr, "Auto feeder schedule did not trigger once per day\n");
+        return -1;
+    }
+
+    for (size_t i = 0; i < DEVICE_MAX_FEED_TIMES; ++i) {
+        full_schedule[i].hour = (uint8_t)i;
+        full_schedule[i].minute = 0U;
+    }
+    if (device_set_auto_feeder_params(&feeder, 1.0, full_schedule,
+                                      DEVICE_MAX_FEED_TIMES) < 0 ||
+        device_set_auto_feeder_params(&feeder, 2.0, duplicate_schedule,
+                                      2U) == 0 ||
+        feeder.params.auto_feeder.feed_time_count != DEVICE_MAX_FEED_TIMES ||
+        device_set_auto_feeder_schedule(
+            &feeder, (struct device_time_point){ 8U, 0U }, 2.0) == 0 ||
+        errno != ENOSPC ||
+        feeder.params.auto_feeder.feed_time_count != DEVICE_MAX_FEED_TIMES ||
+        !doubles_close(feeder.params.auto_feeder.feed_kg, 1.0)) {
+        fprintf(stderr, "Auto feeder schedule limit/duplicate check failed\n");
+        return -1;
+    }
+    return 0;
+}
+
 int main(void)
 {
     if (test_default_initialization() < 0 ||
         test_unique_id_generation() < 0 ||
         test_custom_init_and_negatives() < 0 ||
         test_time_parsing_and_setters() < 0 ||
+        test_auto_feeder_schedule_updates_and_trigger_once() < 0 ||
         test_summary_and_type_parsing() < 0) {
         return EXIT_FAILURE;
     }

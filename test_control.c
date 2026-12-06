@@ -546,13 +546,171 @@ static int test_parameter_setup_commands(void)
     return 0;
 }
 
+static int test_auto_feeder_setup_commands(void)
+{
+    struct aquacare_device feeder;
+    struct aquacare_device pump;
+    struct auth_session feeder_session = { 0 };
+    struct auth_session pump_session = { 0 };
+    struct auth_session unauthenticated = { 0 };
+    char app_id[AUTH_APPLICATION_ID_LENGTH + 1];
+    char request[CONTROL_REQUEST_MAX_LEN + 1];
+    char reply[CONTROL_RESPONSE_MAX_LEN];
+    size_t request_len = 0;
+    size_t reply_len = 0;
+    struct control_request parsed;
+    struct device_time_point time_0800 = { 8U, 0U };
+    struct device_time_point time_1730 = { 17U, 30U };
+    struct device_time_point full_schedule[DEVICE_MAX_FEED_TIMES];
+    double previous_weight;
+    size_t previous_count;
+    int written;
+    static const char *const invalid_values[] = {
+        "24:00 1.0", "08:60 1.0", "08:00 0", "08:00 -1", "08:00 nope"
+    };
+
+    if (device_init_default(&feeder, DEVICE_TYPE_AUTO_FEEDER,
+                            "FDR-SET-01", "feedPw1", 9005U) < 0 ||
+        device_init_default(&pump, DEVICE_TYPE_WATER_PUMP,
+                            "PMP-FEED-01", "pumpPw1", 9006U) < 0 ||
+        auth_application_id_generate(app_id) < 0 ||
+        auth_session_authenticate(&feeder_session, app_id, "feedPw1",
+                                  feeder.password) != 1 ||
+        auth_session_authenticate(&pump_session, app_id, "pumpPw1",
+                                  pump.password) != 1) {
+        fprintf(stderr, "Failed initializing auto feeder test sessions\n");
+        return -1;
+    }
+
+    if (control_build_set_feed_request(app_id, feeder_session.token,
+                                       time_0800, 0.5,
+                                       request, sizeof(request),
+                                       &request_len) < 0 ||
+        !control_is_command(request, request_len) ||
+        control_parse_request(request, request_len, &parsed) < 0 ||
+        parsed.type != CONTROL_CMD_SET_FEED ||
+        parsed.feed_time.hour != 8U || parsed.feed_time.minute != 0U ||
+        !doubles_close(parsed.feed_kg, 0.5) ||
+        control_handle_message(&feeder, &feeder_session, request, request_len,
+                               reply, sizeof(reply), &reply_len) != 1 ||
+        strcmp(reply, "OK|FEED|08:00|0.50") != 0 ||
+        feeder.params.auto_feeder.feed_time_count != 3U ||
+        !doubles_close(feeder.params.auto_feeder.feed_amounts_kg[2], 0.5)) {
+        fprintf(stderr, "SET_FEED initial schedule setup failed\n");
+        return -1;
+    }
+
+    if (control_build_set_feed_request(app_id, feeder_session.token,
+                                       time_1730, 1.25,
+                                       request, sizeof(request),
+                                       &request_len) < 0 ||
+        control_handle_message(&feeder, &feeder_session, request, request_len,
+                               reply, sizeof(reply), &reply_len) != 1 ||
+        strcmp(reply, "OK|FEED|17:30|1.25") != 0 ||
+        feeder.params.auto_feeder.feed_time_count != 4U ||
+        !doubles_close(feeder.params.auto_feeder.feed_amounts_kg[3], 1.25)) {
+        fprintf(stderr, "SET_FEED multiple schedules failed\n");
+        return -1;
+    }
+
+    if (control_build_set_feed_request(app_id, feeder_session.token,
+                                       time_0800, 0.75,
+                                       request, sizeof(request),
+                                       &request_len) < 0 ||
+        control_handle_message(&feeder, &feeder_session, request, request_len,
+                               reply, sizeof(reply), &reply_len) != 1 ||
+        strcmp(reply, "OK|FEED|08:00|0.75") != 0 ||
+        feeder.params.auto_feeder.feed_time_count != 4U ||
+        !doubles_close(feeder.params.auto_feeder.feed_amounts_kg[2], 0.75)) {
+        fprintf(stderr, "SET_FEED existing schedule update failed\n");
+        return -1;
+    }
+
+    previous_weight = feeder.params.auto_feeder.feed_amounts_kg[2];
+    previous_count = feeder.params.auto_feeder.feed_time_count;
+    for (size_t i = 0;
+         i < sizeof(invalid_values) / sizeof(invalid_values[0]); ++i) {
+        written = snprintf(request, sizeof(request), "SET_FEED %s %s %s",
+                           app_id, feeder_session.token, invalid_values[i]);
+        if (written <= 0 ||
+            control_handle_message(&feeder, &feeder_session, request,
+                                   (size_t)written, reply, sizeof(reply),
+                                   &reply_len) != 0 ||
+            strcmp(reply, "ERR|INVALID_ARGUMENT") != 0 ||
+            feeder.params.auto_feeder.feed_time_count != previous_count ||
+            !doubles_close(feeder.params.auto_feeder.feed_amounts_kg[2],
+                           previous_weight)) {
+            fprintf(stderr, "Invalid SET_FEED input %zu was not rejected\n", i);
+            return -1;
+        }
+    }
+
+    if (control_build_set_feed_request(app_id, pump_session.token,
+                                       time_0800, 0.5,
+                                       request, sizeof(request),
+                                       &request_len) < 0 ||
+        control_handle_message(&pump, &pump_session, request, request_len,
+                               reply, sizeof(reply), &reply_len) != 0 ||
+        strcmp(reply, "ERR|WRONG_DEVICE_TYPE") != 0) {
+        fprintf(stderr, "SET_FEED on non-feeder was not rejected\n");
+        return -1;
+    }
+
+    written = snprintf(request, sizeof(request),
+                       "SET_FEED %s %064d 08:00 1.0", app_id, 0);
+    if (written <= 0 ||
+        control_handle_message(&feeder, &feeder_session, request,
+                               (size_t)written, reply, sizeof(reply),
+                               &reply_len) != 0 ||
+        strcmp(reply, "ERR|UNAUTHENTICATED") != 0) {
+        fprintf(stderr, "Invalid SET_FEED token was not rejected\n");
+        return -1;
+    }
+    if (control_build_set_feed_request(app_id, feeder_session.token,
+                                       time_0800, 1.0,
+                                       request, sizeof(request),
+                                       &request_len) < 0 ||
+        control_handle_message(&feeder, &unauthenticated, request, request_len,
+                               reply, sizeof(reply), &reply_len) != 0 ||
+        strcmp(reply, "ERR|UNAUTHENTICATED") != 0 ||
+        feeder.params.auto_feeder.feed_time_count != previous_count ||
+        !doubles_close(feeder.params.auto_feeder.feed_amounts_kg[2],
+                       previous_weight)) {
+        fprintf(stderr, "Unauthenticated SET_FEED changed configuration\n");
+        return -1;
+    }
+
+    for (size_t i = 0; i < DEVICE_MAX_FEED_TIMES; ++i) {
+        full_schedule[i].hour = (uint8_t)i;
+        full_schedule[i].minute = 0U;
+    }
+    if (device_set_auto_feeder_params(&feeder, 1.0, full_schedule,
+                                      DEVICE_MAX_FEED_TIMES) < 0 ||
+        control_build_set_feed_request(
+            app_id, feeder_session.token,
+            (struct device_time_point){ 8U, 0U }, 2.0,
+            request, sizeof(request), &request_len) < 0 ||
+        control_handle_message(&feeder, &feeder_session, request, request_len,
+                               reply, sizeof(reply), &reply_len) != 0 ||
+        strcmp(reply, "ERR|SCHEDULE_FULL") != 0 ||
+        feeder.params.auto_feeder.feed_time_count != DEVICE_MAX_FEED_TIMES) {
+        fprintf(stderr, "Full auto feeder schedule was not rejected\n");
+        return -1;
+    }
+
+    auth_session_revoke(&feeder_session);
+    auth_session_revoke(&pump_session);
+    return 0;
+}
+
 int main(void)
 {
     if (test_device_power_and_password_helpers() < 0 ||
         test_control_codec() < 0 ||
         test_authenticated_execution_flow() < 0 ||
         test_stream_framing_integration() < 0 ||
-        test_parameter_setup_commands() < 0) {
+        test_parameter_setup_commands() < 0 ||
+        test_auto_feeder_setup_commands() < 0) {
         return EXIT_FAILURE;
     }
 
