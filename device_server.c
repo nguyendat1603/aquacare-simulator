@@ -134,34 +134,8 @@ static int parse_schedule_list(const char *text,
                                struct device_time_window *windows,
                                size_t *out_count)
 {
-    size_t count = 0;
-    const char *cursor = text;
-
-    if (text == NULL || text[0] == '\0') {
-        return -1;
-    }
-    for (;;) {
-        const char *comma = strchr(cursor, ',');
-        size_t len = (comma != NULL) ? (size_t)(comma - cursor) : strlen(cursor);
-        char item[32];
-
-        if (len == 0U || len >= sizeof(item) || count >= DEVICE_MAX_SCHEDULES) {
-            return -1;
-        }
-        memcpy(item, cursor, len);
-        item[len] = '\0';
-        if (device_parse_time_window(item, &windows[count]) < 0) {
-            return -1;
-        }
-        ++count;
-        if (comma == NULL) {
-            break;
-        }
-        cursor = comma + 1;
-    }
-
-    *out_count = count;
-    return 0;
+    return device_parse_time_window_list(text, windows, DEVICE_MAX_SCHEDULES,
+                                         out_count);
 }
 
 static int parse_feed_time_list(const char *text,
@@ -585,9 +559,30 @@ static int handle_tcp_command(struct client_state *client,
             if (strcmp(control_reply, "OK|PASSWORD_CHANGED") == 0) {
                 printf("Control: device %s password changed by %s\n",
                        device->id, client->auth.application_id);
-            } else {
+            } else if (strncmp(control_reply, "OK|POWER|", 9U) == 0) {
                 printf("Control: device %s state changed (%s) by %s\n",
                        device->id, device->is_on ? "ON" : "OFF",
+                       client->auth.application_id);
+            } else if (strncmp(control_reply, "OK|PUMP|", 8U) == 0) {
+                printf("Control: device %s pump params updated "
+                       "(V=%.2f m3/h, T=%.2f h) by %s\n",
+                       device->id,
+                       device->params.water_pump.flow_rate_m3_per_h,
+                       device->params.water_pump.duration_hours,
+                       client->auth.application_id);
+            } else if (strncmp(control_reply, "OK|AERATOR|", 11U) == 0) {
+                printf("Control: device %s aerator params updated "
+                       "(C=%.2f rpm, %zu schedule(s)) by %s\n",
+                       device->id,
+                       device->params.aerator.speed_rpm,
+                       device->params.aerator.schedule_count,
+                       client->auth.application_id);
+            } else if (strncmp(control_reply, "OK|PH_BALANCER|", 15U) == 0) {
+                printf("Control: device %s pH balancer params updated "
+                       "(Wca=%.2f kg, pHmin=%.2f) by %s\n",
+                       device->id,
+                       device->params.ph_balancer.lime_kg,
+                       device->params.ph_balancer.ph_min,
                        client->auth.application_id);
             }
             fflush(stdout);
