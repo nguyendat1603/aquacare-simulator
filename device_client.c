@@ -6,6 +6,7 @@
 #include <arpa/inet.h>
 #include <ctype.h>
 #include <errno.h>
+#include <math.h>
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -215,6 +216,207 @@ cleanup:
     return status;
 }
 
+static int parse_double_value(const char *text, double *out_value)
+{
+    char *end = NULL;
+    double value;
+
+    if (text == NULL || text[0] == '\0' || isspace((unsigned char)text[0]) ||
+        out_value == NULL) {
+        return -1;
+    }
+    errno = 0;
+    value = strtod(text, &end);
+    if (errno != 0 || end == text || *end != '\0' || !isfinite(value)) {
+        return -1;
+    }
+    *out_value = value;
+    return 0;
+}
+
+static int prompt_line(const char *prompt, char *buffer, size_t buffer_size)
+{
+    int rc;
+
+    fputs(prompt, stdout);
+    fflush(stdout);
+    rc = read_fd_line(buffer, buffer_size);
+    if (rc <= 0) {
+        return -1;
+    }
+    trim_whitespace(buffer);
+    return buffer[0] != '\0' ? 0 : -1;
+}
+
+static size_t split_cmd_tokens(char *line, char **tokens, size_t max_tokens)
+{
+    size_t count = 0;
+    char *cursor = line;
+
+    while (*cursor != '\0' && count < max_tokens) {
+        while (*cursor != '\0' && isspace((unsigned char)*cursor)) {
+            ++cursor;
+        }
+        if (*cursor == '\0') {
+            break;
+        }
+        tokens[count++] = cursor;
+        while (*cursor != '\0' && !isspace((unsigned char)*cursor)) {
+            ++cursor;
+        }
+        if (*cursor != '\0') {
+            *cursor = '\0';
+            ++cursor;
+        }
+    }
+    return count;
+}
+
+static int send_control_request(int socket_fd, const char *request,
+                                size_t request_len)
+{
+    return send_and_print_reply(socket_fd, request, (uint32_t)request_len);
+}
+
+static int handle_set_pump_command(const struct device_connection *connection,
+                                   size_t argc, char *const *argv)
+{
+    char v_buf[64];
+    char t_buf[64];
+    const char *v_str;
+    const char *t_str;
+    double flow = 0.0;
+    double duration = 0.0;
+    char request[CONTROL_REQUEST_MAX_LEN + 1U];
+    size_t request_len = 0;
+
+    if (argc == 3U) {
+        v_str = argv[1];
+        t_str = argv[2];
+    } else if (argc == 1U) {
+        if (prompt_line("Flow rate V (m3/h): ", v_buf, sizeof(v_buf)) < 0 ||
+            prompt_line("Duration T (hours): ", t_buf, sizeof(t_buf)) < 0) {
+            puts("Cancelled.");
+            return 0;
+        }
+        v_str = v_buf;
+        t_str = t_buf;
+    } else {
+        puts("Usage: set-pump <flow_m3_per_h> <duration_hours>");
+        return 0;
+    }
+
+    if (parse_double_value(v_str, &flow) < 0 ||
+        parse_double_value(t_str, &duration) < 0 ||
+        control_build_set_pump_request(connection->application_id,
+                                       connection->token,
+                                       flow, duration,
+                                       request, sizeof(request),
+                                       &request_len) < 0) {
+        puts("Invalid pump parameters (V in (0, 10000], T in (0, 168]).");
+        return 0;
+    }
+    return send_control_request(connection->socket_fd, request, request_len);
+}
+
+static int handle_set_aerator_command(const struct device_connection *connection,
+                                      size_t argc, char *const *argv)
+{
+    char c_buf[64];
+    char s_buf[160];
+    const char *c_str;
+    const char *s_str;
+    double speed_rpm = 0.0;
+    struct device_time_window windows[DEVICE_MAX_SCHEDULES];
+    size_t window_count = 0;
+    char request[CONTROL_REQUEST_MAX_LEN + 1U];
+    size_t request_len = 0;
+
+    if (argc == 3U) {
+        c_str = argv[1];
+        s_str = argv[2];
+    } else if (argc == 1U) {
+        if (prompt_line("Speed C (rpm): ", c_buf, sizeof(c_buf)) < 0 ||
+            prompt_line("Schedules (HH:MM-HH:MM,...): ", s_buf,
+                        sizeof(s_buf)) < 0) {
+            puts("Cancelled.");
+            return 0;
+        }
+        c_str = c_buf;
+        s_str = s_buf;
+    } else {
+        puts("Usage: set-aerator <speed_rpm> <HH:MM-HH:MM[,HH:MM-HH:MM...]>");
+        return 0;
+    }
+
+    if (parse_double_value(c_str, &speed_rpm) < 0 ||
+        device_parse_time_window_list(s_str, windows, DEVICE_MAX_SCHEDULES,
+                                      &window_count) < 0 ||
+        control_build_set_aerator_request(connection->application_id,
+                                          connection->token,
+                                          speed_rpm, windows, window_count,
+                                          request, sizeof(request),
+                                          &request_len) < 0) {
+        puts("Invalid aerator parameters (C in (0, 10000], schedules HH:MM-HH:MM,...).");
+        return 0;
+    }
+    return send_control_request(connection->socket_fd, request, request_len);
+}
+
+static int handle_set_ph_command(const struct device_connection *connection,
+                                 size_t argc, char *const *argv)
+{
+    char w_buf[64];
+    char p_buf[64];
+    const char *w_str;
+    const char *p_str;
+    double lime_kg = 0.0;
+    double ph_min = 0.0;
+    char request[CONTROL_REQUEST_MAX_LEN + 1U];
+    size_t request_len = 0;
+
+    if (argc == 3U) {
+        w_str = argv[1];
+        p_str = argv[2];
+    } else if (argc == 1U) {
+        if (prompt_line("Lime amount Wca (kg): ", w_buf, sizeof(w_buf)) < 0 ||
+            prompt_line("Minimum pH (pHmin): ", p_buf, sizeof(p_buf)) < 0) {
+            puts("Cancelled.");
+            return 0;
+        }
+        w_str = w_buf;
+        p_str = p_buf;
+    } else {
+        puts("Usage: set-ph <lime_kg> <ph_min>");
+        return 0;
+    }
+
+    if (parse_double_value(w_str, &lime_kg) < 0 ||
+        parse_double_value(p_str, &ph_min) < 0 ||
+        control_build_set_ph_request(connection->application_id,
+                                     connection->token,
+                                     lime_kg, ph_min,
+                                     request, sizeof(request),
+                                     &request_len) < 0) {
+        puts("Invalid pH balancer parameters (Wca in (0, 1000], pHmin in (0, 14]).");
+        return 0;
+    }
+    return send_control_request(connection->socket_fd, request, request_len);
+}
+
+static void print_command_help(void)
+{
+    puts("Commands:\n"
+         "  info                                      Show device info\n"
+         "  on | off                                  Turn device ON/OFF\n"
+         "  passwd                                    Change device password\n"
+         "  set-pump [<V> <T>]                        Set pump flow & hours\n"
+         "  set-aerator [<C> <HH:MM-HH:MM,...>]       Set aerator rpm & schedules\n"
+         "  set-ph [<Wca> <pHmin>]                    Set lime kg & pHmin\n"
+         "  help                                      Show this help\n"
+         "  quit (or press Enter)                     Disconnect");
+}
+
 static int wait_for_session(struct device_connection *connection)
 {
     if (send_and_print_reply(connection->socket_fd, "INFO", 4U) < 0) {
@@ -222,7 +424,7 @@ static int wait_for_session(struct device_connection *connection)
         return -1;
     }
 
-    puts("Commands: info | on | off | passwd | quit (or press Enter to disconnect)");
+    puts("Commands: info | on | off | passwd | set-pump | set-aerator | set-ph | help | quit");
     fputs("> ", stdout);
     fflush(stdout);
 
@@ -253,7 +455,9 @@ static int wait_for_session(struct device_connection *connection)
             return -1;
         }
         if (FD_ISSET(STDIN_FILENO, &read_set)) {
-            char line[128];
+            char line[256];
+            char *tokens[5];
+            size_t argc_cmd;
             int line_rc = read_fd_line(line, sizeof(line));
 
             if (line_rc == -2) {
@@ -275,15 +479,18 @@ static int wait_for_session(struct device_connection *connection)
                 return 0;
             }
 
-            if (strcmp(line, "info") == 0) {
+            argc_cmd = split_cmd_tokens(line, tokens, 5U);
+            if (argc_cmd == 1U && strcmp(tokens[0], "info") == 0) {
                 if (send_and_print_reply(connection->socket_fd, "INFO", 4U) < 0) {
                     device_connection_close(connection);
                     return -1;
                 }
-            } else if (strcmp(line, "on") == 0 || strcmp(line, "off") == 0) {
+            } else if (argc_cmd == 1U &&
+                       (strcmp(tokens[0], "on") == 0 ||
+                        strcmp(tokens[0], "off") == 0)) {
                 char request[CONTROL_REQUEST_MAX_LEN + 1U];
                 size_t request_len = 0;
-                bool power_on = (strcmp(line, "on") == 0);
+                bool power_on = (strcmp(tokens[0], "on") == 0);
 
                 if (control_build_set_power_request(connection->application_id,
                                                     connection->token,
@@ -297,15 +504,33 @@ static int wait_for_session(struct device_connection *connection)
                     return -1;
                 }
                 memset(request, 0, sizeof(request));
-            } else if (strcmp(line, "passwd") == 0) {
+            } else if (argc_cmd == 1U && strcmp(tokens[0], "passwd") == 0) {
                 if (handle_password_change_command(connection->socket_fd,
                                                    connection->application_id,
                                                    connection->token) < 0) {
                     device_connection_close(connection);
                     return -1;
                 }
+            } else if (strcmp(tokens[0], "set-pump") == 0) {
+                if (handle_set_pump_command(connection, argc_cmd, tokens) < 0) {
+                    device_connection_close(connection);
+                    return -1;
+                }
+            } else if (strcmp(tokens[0], "set-aerator") == 0) {
+                if (handle_set_aerator_command(connection, argc_cmd,
+                                               tokens) < 0) {
+                    device_connection_close(connection);
+                    return -1;
+                }
+            } else if (strcmp(tokens[0], "set-ph") == 0) {
+                if (handle_set_ph_command(connection, argc_cmd, tokens) < 0) {
+                    device_connection_close(connection);
+                    return -1;
+                }
+            } else if (argc_cmd == 1U && strcmp(tokens[0], "help") == 0) {
+                print_command_help();
             } else {
-                puts("Unknown command. Use: info | on | off | passwd | quit");
+                puts("Unknown command. Type 'help' to see available commands.");
             }
 
             fputs("> ", stdout);
