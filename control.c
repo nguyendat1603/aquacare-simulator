@@ -3,7 +3,9 @@
 
 #include <ctype.h>
 #include <errno.h>
+#include <math.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 static int is_hex_string_len(const char *text, size_t expected_len)
@@ -51,6 +53,69 @@ static int parse_power_state(const char *text, bool *out_power_on)
     return -1;
 }
 
+static int parse_strict_double(const char *text, double *out_value)
+{
+    char *end = NULL;
+    double value;
+
+    if (text == NULL || text[0] == '\0' ||
+        isspace((unsigned char)text[0]) || out_value == NULL) {
+        return -1;
+    }
+    errno = 0;
+    value = strtod(text, &end);
+    if (errno != 0 || end == text || *end != '\0' || !isfinite(value)) {
+        return -1;
+    }
+    *out_value = value;
+    return 0;
+}
+
+static int is_open_low_range(double value, double min_exclusive,
+                              double max_inclusive)
+{
+    return isfinite(value) && value > min_exclusive && value <= max_inclusive;
+}
+
+static int is_closed_range(double value, double min_val, double max_val)
+{
+    return isfinite(value) && value >= min_val && value <= max_val;
+}
+
+static int format_schedule_list(const struct device_time_window *windows,
+                                size_t window_count,
+                                char *buffer,
+                                size_t buffer_size)
+{
+    size_t offset = 0;
+
+    if (windows == NULL || window_count == 0U ||
+        window_count > DEVICE_MAX_SCHEDULES ||
+        buffer == NULL || buffer_size == 0U) {
+        return -1;
+    }
+
+    for (size_t i = 0; i < window_count; ++i) {
+        int written;
+
+        if (!device_time_window_is_valid(windows[i])) {
+            return -1;
+        }
+        written = snprintf(buffer + offset, buffer_size - offset,
+                           "%s%02u:%02u-%02u:%02u",
+                           i > 0U ? "," : "",
+                           (unsigned int)windows[i].start.hour,
+                           (unsigned int)windows[i].start.minute,
+                           (unsigned int)windows[i].end.hour,
+                           (unsigned int)windows[i].end.minute);
+        if (written < 0 || (size_t)written >= buffer_size - offset) {
+            return -1;
+        }
+        offset += (size_t)written;
+    }
+    return 0;
+}
+
 static int write_response_text(char *response, size_t response_size,
                                size_t *out_length, const char *text)
 {
@@ -63,6 +128,20 @@ static int write_response_text(char *response, size_t response_size,
     memcpy(response, text, len + 1U);
     if (out_length != NULL) {
         *out_length = len;
+    }
+    return 0;
+}
+
+static int finalize_request_buffer(int written, size_t buffer_size,
+                                   size_t *out_length)
+{
+    if (written < 0 || (size_t)written >= buffer_size ||
+        (size_t)written > CONTROL_REQUEST_MAX_LEN) {
+        errno = ENOSPC;
+        return -1;
+    }
+    if (out_length != NULL) {
+        *out_length = (size_t)written;
     }
     return 0;
 }
@@ -137,15 +216,7 @@ int control_build_set_power_request(const char *application_id,
 
     written = snprintf(buffer, buffer_size, "SET_POWER %s %s %s",
                        application_id, token, power_on ? "ON" : "OFF");
-    if (written < 0 || (size_t)written >= buffer_size ||
-        (size_t)written > CONTROL_REQUEST_MAX_LEN) {
-        errno = ENOSPC;
-        return -1;
-    }
-    if (out_length != NULL) {
-        *out_length = (size_t)written;
-    }
-    return 0;
+    return finalize_request_buffer(written, buffer_size, out_length);
 }
 
 int control_build_change_password_request(const char *application_id,
@@ -169,26 +240,105 @@ int control_build_change_password_request(const char *application_id,
 
     written = snprintf(buffer, buffer_size, "CHANGE_PASS %s %s %s %s",
                        application_id, token, old_password, new_password);
-    if (written < 0 || (size_t)written >= buffer_size ||
-        (size_t)written > CONTROL_REQUEST_MAX_LEN) {
-        errno = ENOSPC;
+    return finalize_request_buffer(written, buffer_size, out_length);
+}
+
+int control_build_set_pump_request(const char *application_id,
+                                   const char *token,
+                                   double flow_rate_m3_per_h,
+                                   double duration_hours,
+                                   char *buffer,
+                                   size_t buffer_size,
+                                   size_t *out_length)
+{
+    int written;
+
+    if (!is_hex_string_len(application_id, AUTH_APPLICATION_ID_LENGTH) ||
+        !auth_token_is_valid(token) ||
+        !is_open_low_range(flow_rate_m3_per_h, 0.0, 10000.0) ||
+        !is_open_low_range(duration_hours, 0.0, 168.0) ||
+        buffer == NULL || buffer_size == 0U) {
+        errno = EINVAL;
         return -1;
     }
-    if (out_length != NULL) {
-        *out_length = (size_t)written;
+
+    written = snprintf(buffer, buffer_size, "SET_PUMP %s %s %.6g %.6g",
+                       application_id, token,
+                       flow_rate_m3_per_h, duration_hours);
+    return finalize_request_buffer(written, buffer_size, out_length);
+}
+
+int control_build_set_aerator_request(const char *application_id,
+                                      const char *token,
+                                      double speed_rpm,
+                                      const struct device_time_window *windows,
+                                      size_t window_count,
+                                      char *buffer,
+                                      size_t buffer_size,
+                                      size_t *out_length)
+{
+    char schedules_str[128];
+    int written;
+
+    if (!is_hex_string_len(application_id, AUTH_APPLICATION_ID_LENGTH) ||
+        !auth_token_is_valid(token) ||
+        !is_open_low_range(speed_rpm, 0.0, 10000.0) ||
+        buffer == NULL || buffer_size == 0U ||
+        format_schedule_list(windows, window_count,
+                             schedules_str, sizeof(schedules_str)) < 0) {
+        errno = EINVAL;
+        return -1;
     }
-    return 0;
+
+    written = snprintf(buffer, buffer_size, "SET_AERATOR %s %s %.6g %s",
+                       application_id, token, speed_rpm, schedules_str);
+    return finalize_request_buffer(written, buffer_size, out_length);
+}
+
+int control_build_set_ph_request(const char *application_id,
+                                 const char *token,
+                                 double lime_kg,
+                                 double ph_min,
+                                 char *buffer,
+                                 size_t buffer_size,
+                                 size_t *out_length)
+{
+    int written;
+
+    if (!is_hex_string_len(application_id, AUTH_APPLICATION_ID_LENGTH) ||
+        !auth_token_is_valid(token) ||
+        !is_open_low_range(lime_kg, 0.0, 1000.0) ||
+        !is_open_low_range(ph_min, 0.0, 14.0) ||
+        buffer == NULL || buffer_size == 0U) {
+        errno = EINVAL;
+        return -1;
+    }
+
+    written = snprintf(buffer, buffer_size, "SET_PH %s %s %.6g %.6g",
+                       application_id, token, lime_kg, ph_min);
+    return finalize_request_buffer(written, buffer_size, out_length);
 }
 
 int control_is_command(const void *message, size_t length)
 {
+    static const char *const commands[] = {
+        "SET_POWER",
+        "CHANGE_PASS",
+        "SET_PUMP",
+        "SET_AERATOR",
+        "SET_PH"
+    };
     const unsigned char *bytes = message;
 
     if (message == NULL || length == 0U) {
         return 0;
     }
-    return matches_command_word(bytes, length, "SET_POWER") ||
-           matches_command_word(bytes, length, "CHANGE_PASS");
+    for (size_t i = 0; i < sizeof(commands) / sizeof(commands[0]); ++i) {
+        if (matches_command_word(bytes, length, commands[i])) {
+            return 1;
+        }
+    }
+    return 0;
 }
 
 int control_parse_request(const void *message,
@@ -196,7 +346,7 @@ int control_parse_request(const void *message,
                           struct control_request *out_req)
 {
     char copy[CONTROL_REQUEST_MAX_LEN + 1U];
-    char *tokens[6];
+    char *tokens[7];
     size_t token_count = 0;
     int result = -1;
 
@@ -218,7 +368,7 @@ int control_parse_request(const void *message,
     memcpy(copy, message, length);
     copy[length] = '\0';
 
-    if (split_space_tokens(copy, tokens, 6U, &token_count) < 0 ||
+    if (split_space_tokens(copy, tokens, 7U, &token_count) < 0 ||
         token_count < 3U) {
         errno = EINVAL;
         goto cleanup;
@@ -237,9 +387,6 @@ int control_parse_request(const void *message,
             goto cleanup;
         }
         out_req->type = CONTROL_CMD_SET_POWER;
-        memcpy(out_req->application_id, tokens[1],
-               AUTH_APPLICATION_ID_LENGTH + 1U);
-        memcpy(out_req->token, tokens[2], AUTH_TOKEN_LENGTH + 1U);
         result = 0;
     } else if (strcmp(tokens[0], "CHANGE_PASS") == 0) {
         if (token_count != 5U ||
@@ -249,14 +396,59 @@ int control_parse_request(const void *message,
             goto cleanup;
         }
         out_req->type = CONTROL_CMD_CHANGE_PASS;
-        memcpy(out_req->application_id, tokens[1],
-               AUTH_APPLICATION_ID_LENGTH + 1U);
-        memcpy(out_req->token, tokens[2], AUTH_TOKEN_LENGTH + 1U);
         memcpy(out_req->old_password, tokens[3], strlen(tokens[3]) + 1U);
         memcpy(out_req->new_password, tokens[4], strlen(tokens[4]) + 1U);
         result = 0;
+    } else if (strcmp(tokens[0], "SET_PUMP") == 0) {
+        if (token_count != 5U ||
+            parse_strict_double(tokens[3], &out_req->flow_rate_m3_per_h) < 0 ||
+            parse_strict_double(tokens[4], &out_req->duration_hours) < 0 ||
+            !is_open_low_range(out_req->flow_rate_m3_per_h, 0.0, 10000.0) ||
+            !is_open_low_range(out_req->duration_hours, 0.0, 168.0)) {
+            errno = EINVAL;
+            goto cleanup;
+        }
+        out_req->type = CONTROL_CMD_SET_PUMP;
+        result = 0;
+    } else if (strcmp(tokens[0], "SET_AERATOR") == 0) {
+        if (token_count != 5U ||
+            parse_strict_double(tokens[3], &out_req->speed_rpm) < 0 ||
+            !is_open_low_range(out_req->speed_rpm, 0.0, 10000.0) ||
+            device_parse_time_window_list(tokens[4], out_req->schedules,
+                                          DEVICE_MAX_SCHEDULES,
+                                          &out_req->schedule_count) < 0) {
+            errno = EINVAL;
+            goto cleanup;
+        }
+        out_req->type = CONTROL_CMD_SET_AERATOR;
+        result = 0;
+    } else if (strcmp(tokens[0], "SET_PH") == 0) {
+        if ((token_count != 5U && token_count != 6U) ||
+            parse_strict_double(tokens[3], &out_req->lime_kg) < 0 ||
+            parse_strict_double(tokens[4], &out_req->ph_min) < 0 ||
+            !is_open_low_range(out_req->lime_kg, 0.0, 1000.0) ||
+            !is_open_low_range(out_req->ph_min, 0.0, 14.0)) {
+            errno = EINVAL;
+            goto cleanup;
+        }
+        if (token_count == 6U) {
+            if (parse_strict_double(tokens[5], &out_req->current_ph) < 0 ||
+                !is_closed_range(out_req->current_ph, 0.0, 14.0)) {
+                errno = EINVAL;
+                goto cleanup;
+            }
+            out_req->has_current_ph = true;
+        }
+        out_req->type = CONTROL_CMD_SET_PH;
+        result = 0;
     } else {
         errno = EINVAL;
+    }
+
+    if (result == 0) {
+        memcpy(out_req->application_id, tokens[1],
+               AUTH_APPLICATION_ID_LENGTH + 1U);
+        memcpy(out_req->token, tokens[2], AUTH_TOKEN_LENGTH + 1U);
     }
 
 cleanup:
@@ -274,6 +466,8 @@ int control_execute_request(struct aquacare_device *device,
                             size_t response_size,
                             size_t *out_length)
 {
+    char reply[CONTROL_RESPONSE_MAX_LEN];
+
     if (device == NULL || session == NULL || req == NULL ||
         response == NULL || response_size == 0U) {
         errno = EINVAL;
@@ -315,6 +509,81 @@ int control_execute_request(struct aquacare_device *device,
         }
         return write_response_text(response, response_size, out_length,
                                    "ERR|INVALID_PASSWORD");
+    }
+
+    case CONTROL_CMD_SET_PUMP:
+        if (device->type != DEVICE_TYPE_WATER_PUMP) {
+            return write_response_text(response, response_size, out_length,
+                                       "ERR|WRONG_DEVICE_TYPE");
+        }
+        if (device_set_water_pump_params(device,
+                                         req->flow_rate_m3_per_h,
+                                         req->duration_hours) < 0) {
+            return write_response_text(response, response_size, out_length,
+                                       "ERR|INVALID_ARGUMENT");
+        }
+        snprintf(reply, sizeof(reply), "OK|PUMP|%.2f|%.2f",
+                 device->params.water_pump.flow_rate_m3_per_h,
+                 device->params.water_pump.duration_hours);
+        if (write_response_text(response, response_size, out_length, reply) < 0) {
+            return -1;
+        }
+        return 1;
+
+    case CONTROL_CMD_SET_AERATOR: {
+        char schedules_str[128];
+        int written;
+
+        if (device->type != DEVICE_TYPE_AERATOR) {
+            return write_response_text(response, response_size, out_length,
+                                       "ERR|WRONG_DEVICE_TYPE");
+        }
+        if (device_set_aerator_params(device, req->speed_rpm,
+                                      req->schedules,
+                                      req->schedule_count) < 0) {
+            return write_response_text(response, response_size, out_length,
+                                       "ERR|INVALID_ARGUMENT");
+        }
+        if (format_schedule_list(device->params.aerator.schedules,
+                                 device->params.aerator.schedule_count,
+                                 schedules_str, sizeof(schedules_str)) < 0) {
+            errno = ENOSPC;
+            return -1;
+        }
+        written = snprintf(reply, sizeof(reply), "OK|AERATOR|%.2f|%s",
+                           device->params.aerator.speed_rpm, schedules_str);
+        if (written < 0 || (size_t)written >= sizeof(reply)) {
+            errno = ENOSPC;
+            return -1;
+        }
+        if (write_response_text(response, response_size, out_length, reply) < 0) {
+            return -1;
+        }
+        return 1;
+    }
+
+    case CONTROL_CMD_SET_PH: {
+        double target_current_ph;
+
+        if (device->type != DEVICE_TYPE_PH_BALANCER) {
+            return write_response_text(response, response_size, out_length,
+                                       "ERR|WRONG_DEVICE_TYPE");
+        }
+        target_current_ph = req->has_current_ph ?
+                                req->current_ph :
+                                device->params.ph_balancer.current_ph;
+        if (device_set_ph_balancer_params(device, req->lime_kg, req->ph_min,
+                                          target_current_ph) < 0) {
+            return write_response_text(response, response_size, out_length,
+                                       "ERR|INVALID_ARGUMENT");
+        }
+        snprintf(reply, sizeof(reply), "OK|PH_BALANCER|%.2f|%.2f",
+                 device->params.ph_balancer.lime_kg,
+                 device->params.ph_balancer.ph_min);
+        if (write_response_text(response, response_size, out_length, reply) < 0) {
+            return -1;
+        }
+        return 1;
     }
 
     default:
