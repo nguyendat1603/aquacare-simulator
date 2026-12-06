@@ -94,6 +94,10 @@ int device_time_point_is_valid(struct device_time_point point);
 int device_time_window_is_valid(struct device_time_window window);
 int device_parse_time_point(const char *text, struct device_time_point *out_point);
 int device_parse_time_window(const char *text, struct device_time_window *out_window);
+int device_parse_time_window_list(const char *text,
+                                  struct device_time_window *windows,
+                                  size_t max_windows,
+                                  size_t *out_count);
 
 int device_generate_id(enum device_type type, char *out_id, size_t out_size);
 int device_init_default(struct aquacare_device *device,

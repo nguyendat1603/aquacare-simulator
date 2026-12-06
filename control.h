@@ -13,7 +13,10 @@
 enum control_command_type {
     CONTROL_CMD_NONE = 0,
     CONTROL_CMD_SET_POWER = 1,
-    CONTROL_CMD_CHANGE_PASS = 2
+    CONTROL_CMD_CHANGE_PASS = 2,
+    CONTROL_CMD_SET_PUMP = 3,
+    CONTROL_CMD_SET_AERATOR = 4,
+    CONTROL_CMD_SET_PH = 5
 };
 
 struct control_request {
@@ -23,6 +26,15 @@ struct control_request {
     bool power_on;
     char old_password[DEVICE_PASSWORD_MAX_LEN];
     char new_password[DEVICE_PASSWORD_MAX_LEN];
+    double flow_rate_m3_per_h;
+    double duration_hours;
+    double speed_rpm;
+    struct device_time_window schedules[DEVICE_MAX_SCHEDULES];
+    size_t schedule_count;
+    double lime_kg;
+    double ph_min;
+    bool has_current_ph;
+    double current_ph;
 };
 
 void control_request_clear(struct control_request *req);
@@ -41,6 +53,31 @@ int control_build_change_password_request(const char *application_id,
                                           char *buffer,
                                           size_t buffer_size,
                                           size_t *out_length);
+
+int control_build_set_pump_request(const char *application_id,
+                                   const char *token,
+                                   double flow_rate_m3_per_h,
+                                   double duration_hours,
+                                   char *buffer,
+                                   size_t buffer_size,
+                                   size_t *out_length);
+
+int control_build_set_aerator_request(const char *application_id,
+                                      const char *token,
+                                      double speed_rpm,
+                                      const struct device_time_window *windows,
+                                      size_t window_count,
+                                      char *buffer,
+                                      size_t buffer_size,
+                                      size_t *out_length);
+
+int control_build_set_ph_request(const char *application_id,
+                                 const char *token,
+                                 double lime_kg,
+                                 double ph_min,
+                                 char *buffer,
+                                 size_t buffer_size,
+                                 size_t *out_length);
 
 int control_is_command(const void *message, size_t length);
 

@@ -311,6 +311,46 @@ int device_parse_time_window(const char *text, struct device_time_window *out_wi
     return 0;
 }
 
+int device_parse_time_window_list(const char *text,
+                                  struct device_time_window *windows,
+                                  size_t max_windows,
+                                  size_t *out_count)
+{
+    size_t count = 0;
+    const char *cursor = text;
+
+    if (text == NULL || text[0] == '\0' || windows == NULL ||
+        max_windows == 0U || out_count == NULL) {
+        errno = EINVAL;
+        return -1;
+    }
+
+    for (;;) {
+        const char *comma = strchr(cursor, ',');
+        size_t len = (comma != NULL) ? (size_t)(comma - cursor) : strlen(cursor);
+        char item[32];
+
+        if (len == 0U || len >= sizeof(item) || count >= max_windows) {
+            errno = EINVAL;
+            return -1;
+        }
+        memcpy(item, cursor, len);
+        item[len] = '\0';
+        if (device_parse_time_window(item, &windows[count]) < 0) {
+            errno = EINVAL;
+            return -1;
+        }
+        ++count;
+        if (comma == NULL) {
+            break;
+        }
+        cursor = comma + 1;
+    }
+
+    *out_count = count;
+    return 0;
+}
+
 static uint32_t read_random_u32(void)
 {
     static uint32_t fallback_counter = 0;
