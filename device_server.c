@@ -561,9 +561,33 @@ static int handle_tcp_command(struct client_state *client,
                 printf("Control: device %s password changed by %s\n",
                        device->id, client->auth.application_id);
             } else if (strncmp(control_reply, "OK|POWER|", 9U) == 0) {
-                printf("Control: device %s state changed (%s) by %s\n",
-                       device->id, device->is_on ? "ON" : "OFF",
-                       client->auth.application_id);
+                if (device->type == DEVICE_TYPE_WATER_PUMP) {
+                    if (device->is_on) {
+                        printf("Direct operation: water pump %s started "
+                               "(V=%.2f m3/h, T=%.2f h) by %s\n",
+                               device->id,
+                               device->params.water_pump.flow_rate_m3_per_h,
+                               device->params.water_pump.duration_hours,
+                               client->auth.application_id);
+                    } else {
+                        printf("Direct operation: water pump %s stopped by %s\n",
+                               device->id, client->auth.application_id);
+                    }
+                } else if (device->type == DEVICE_TYPE_AERATOR) {
+                    if (device->is_on) {
+                        printf("Direct operation: aerator %s started "
+                               "(C=%.2f rpm) by %s\n",
+                               device->id, device->params.aerator.speed_rpm,
+                               client->auth.application_id);
+                    } else {
+                        printf("Direct operation: aerator %s stopped by %s\n",
+                               device->id, client->auth.application_id);
+                    }
+                } else {
+                    printf("Control: device %s state changed (%s) by %s\n",
+                           device->id, device->is_on ? "ON" : "OFF",
+                           client->auth.application_id);
+                }
             } else if (strncmp(control_reply, "OK|PUMP|", 8U) == 0) {
                 printf("Control: device %s pump params updated "
                        "(V=%.2f m3/h, T=%.2f h) by %s\n",
@@ -589,6 +613,13 @@ static int handle_tcp_command(struct client_state *client,
                 printf("Control: device %s feeding schedule updated "
                        "(%s) by %s\n",
                        device->id, control_reply + 8U,
+                       client->auth.application_id);
+            } else if (strncmp(control_reply, "OK|FEED_NOW|", 12U) == 0) {
+                printf("Direct operation: auto feeder %s dispensed Wf=%s kg "
+                       "(manual feeds=%llu) by %s\n",
+                       device->id, control_reply + 12U,
+                       (unsigned long long)
+                           device->params.auto_feeder.manual_feed_count,
                        client->auth.application_id);
             }
             fflush(stdout);

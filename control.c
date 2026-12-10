@@ -345,6 +345,28 @@ int control_build_set_feed_request(const char *application_id,
     return finalize_request_buffer(written, buffer_size, out_length);
 }
 
+int control_build_feed_now_request(const char *application_id,
+                                   const char *token,
+                                   double feed_kg,
+                                   char *buffer,
+                                   size_t buffer_size,
+                                   size_t *out_length)
+{
+    int written;
+
+    if (!is_hex_string_len(application_id, AUTH_APPLICATION_ID_LENGTH) ||
+        !auth_token_is_valid(token) ||
+        !is_open_low_range(feed_kg, 0.0, 1000.0) ||
+        buffer == NULL || buffer_size == 0U) {
+        errno = EINVAL;
+        return -1;
+    }
+
+    written = snprintf(buffer, buffer_size, "FEED_NOW %s %s %.6g",
+                       application_id, token, feed_kg);
+    return finalize_request_buffer(written, buffer_size, out_length);
+}
+
 int control_is_command(const void *message, size_t length)
 {
     static const char *const commands[] = {
@@ -353,7 +375,8 @@ int control_is_command(const void *message, size_t length)
         "SET_PUMP",
         "SET_AERATOR",
         "SET_PH",
-        "SET_FEED"
+        "SET_FEED",
+        "FEED_NOW"
     };
     const unsigned char *bytes = message;
 
@@ -477,6 +500,15 @@ int control_parse_request(const void *message,
             goto cleanup;
         }
         out_req->type = CONTROL_CMD_SET_FEED;
+        result = 0;
+    } else if (strcmp(tokens[0], "FEED_NOW") == 0) {
+        if (token_count != 4U ||
+            parse_strict_double(tokens[3], &out_req->direct_feed_kg) < 0 ||
+            !is_open_low_range(out_req->direct_feed_kg, 0.0, 1000.0)) {
+            errno = EINVAL;
+            goto cleanup;
+        }
+        out_req->type = CONTROL_CMD_FEED_NOW;
         result = 0;
     } else {
         errno = EINVAL;
@@ -645,6 +677,29 @@ int control_execute_request(struct aquacare_device *device,
                            (unsigned int)req->feed_time.hour,
                            (unsigned int)req->feed_time.minute,
                            req->feed_kg);
+        if (written < 0 || (size_t)written >= sizeof(reply)) {
+            errno = ENOSPC;
+            return -1;
+        }
+        if (write_response_text(response, response_size, out_length, reply) < 0) {
+            return -1;
+        }
+        return 1;
+    }
+
+    case CONTROL_CMD_FEED_NOW: {
+        int written;
+
+        if (device->type != DEVICE_TYPE_AUTO_FEEDER) {
+            return write_response_text(response, response_size, out_length,
+                                       "ERR|WRONG_DEVICE_TYPE");
+        }
+        if (device_auto_feeder_feed_now(device, req->direct_feed_kg) < 0) {
+            return write_response_text(response, response_size, out_length,
+                                       "ERR|INVALID_ARGUMENT");
+        }
+        written = snprintf(reply, sizeof(reply), "OK|FEED_NOW|%.2f",
+                           device->params.auto_feeder.last_manual_feed_kg);
         if (written < 0 || (size_t)written >= sizeof(reply)) {
             errno = ENOSPC;
             return -1;

@@ -743,6 +743,24 @@ int device_auto_feeder_schedule_due(
     return 0;
 }
 
+int device_auto_feeder_feed_now(struct aquacare_device *device,
+                                double feed_kg)
+{
+    if (device == NULL || device->type != DEVICE_TYPE_AUTO_FEEDER ||
+        !is_finite_open_low_range(feed_kg, 0.0, 1000.0)) {
+        errno = EINVAL;
+        return -1;
+    }
+    if (device->params.auto_feeder.manual_feed_count == UINT64_MAX) {
+        errno = EOVERFLOW;
+        return -1;
+    }
+
+    device->params.auto_feeder.last_manual_feed_kg = feed_kg;
+    ++device->params.auto_feeder.manual_feed_count;
+    return 0;
+}
+
 int device_validate(const struct aquacare_device *device)
 {
     if (device == NULL || !is_known_device_type(device->type) ||
@@ -809,7 +827,13 @@ int device_validate(const struct aquacare_device *device)
         if (!is_finite_open_low_range(device->params.auto_feeder.feed_kg,
                                       0.0, 1000.0) ||
             device->params.auto_feeder.feed_time_count == 0U ||
-            device->params.auto_feeder.feed_time_count > DEVICE_MAX_FEED_TIMES) {
+            device->params.auto_feeder.feed_time_count > DEVICE_MAX_FEED_TIMES ||
+            (device->params.auto_feeder.manual_feed_count == 0U &&
+             device->params.auto_feeder.last_manual_feed_kg != 0.0) ||
+            (device->params.auto_feeder.manual_feed_count > 0U &&
+             !is_finite_open_low_range(
+                 device->params.auto_feeder.last_manual_feed_kg,
+                 0.0, 1000.0))) {
             errno = EINVAL;
             return -1;
         }
@@ -938,7 +962,15 @@ int device_format_summary(const struct aquacare_device *device,
                 return -1;
             }
         }
-        return append_fmt(buffer, buffer_size, &offset, "\n");
+        if (append_fmt(buffer, buffer_size, &offset, "\n") < 0) {
+            return -1;
+        }
+        return append_fmt(buffer, buffer_size, &offset,
+                          "  Manual Feeds   : %llu"
+                          " (last Wf %.2f kg)\n",
+                          (unsigned long long)
+                              device->params.auto_feeder.manual_feed_count,
+                          device->params.auto_feeder.last_manual_feed_kg);
 
     default:
         errno = EINVAL;

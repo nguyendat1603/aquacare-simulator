@@ -703,6 +703,138 @@ static int test_auto_feeder_setup_commands(void)
     return 0;
 }
 
+static int test_direct_device_controls(void)
+{
+    struct aquacare_device pump;
+    struct aquacare_device aerator;
+    struct aquacare_device feeder;
+    struct auth_session pump_session = { 0 };
+    struct auth_session aerator_session = { 0 };
+    struct auth_session feeder_session = { 0 };
+    struct auth_session unauthenticated = { 0 };
+    char app_id[AUTH_APPLICATION_ID_LENGTH + 1];
+    char request[CONTROL_REQUEST_MAX_LEN + 1];
+    char reply[CONTROL_RESPONSE_MAX_LEN];
+    size_t request_len = 0;
+    size_t reply_len = 0;
+    int written;
+
+    if (device_init_default(&pump, DEVICE_TYPE_WATER_PUMP,
+                            "PMP-DIRECT-01", "pumpPw1", 9021U) < 0 ||
+        device_init_default(&aerator, DEVICE_TYPE_AERATOR,
+                            "AER-DIRECT-01", "aerPw1", 9022U) < 0 ||
+        device_init_default(&feeder, DEVICE_TYPE_AUTO_FEEDER,
+                            "FDR-DIRECT-01", "feedPw1", 9023U) < 0 ||
+        auth_application_id_generate(app_id) < 0 ||
+        auth_session_authenticate(&pump_session, app_id, "pumpPw1",
+                                  pump.password) != 1 ||
+        auth_session_authenticate(&aerator_session, app_id, "aerPw1",
+                                  aerator.password) != 1 ||
+        auth_session_authenticate(&feeder_session, app_id, "feedPw1",
+                                  feeder.password) != 1) {
+        fprintf(stderr, "Failed initializing direct control sessions\n");
+        return -1;
+    }
+
+    if (control_build_set_power_request(app_id, pump_session.token, true,
+                                        request, sizeof(request),
+                                        &request_len) < 0 ||
+        control_handle_message(&pump, &pump_session, request, request_len,
+                               reply, sizeof(reply), &reply_len) != 1 ||
+        strcmp(reply, "OK|POWER|ON") != 0 || !pump.is_on ||
+        control_build_set_power_request(app_id, pump_session.token, false,
+                                        request, sizeof(request),
+                                        &request_len) < 0 ||
+        control_handle_message(&pump, &pump_session, request, request_len,
+                               reply, sizeof(reply), &reply_len) != 1 ||
+        strcmp(reply, "OK|POWER|OFF") != 0 || pump.is_on) {
+        fprintf(stderr, "Direct water pump start/stop failed\n");
+        return -1;
+    }
+
+    if (control_build_set_power_request(app_id, aerator_session.token, true,
+                                        request, sizeof(request),
+                                        &request_len) < 0 ||
+        control_handle_message(&aerator, &aerator_session, request,
+                               request_len, reply, sizeof(reply),
+                               &reply_len) != 1 ||
+        strcmp(reply, "OK|POWER|ON") != 0 || !aerator.is_on ||
+        control_build_set_power_request(app_id, aerator_session.token, false,
+                                        request, sizeof(request),
+                                        &request_len) < 0 ||
+        control_handle_message(&aerator, &aerator_session, request,
+                               request_len, reply, sizeof(reply),
+                               &reply_len) != 1 ||
+        strcmp(reply, "OK|POWER|OFF") != 0 || aerator.is_on) {
+        fprintf(stderr, "Direct aerator start/stop failed\n");
+        return -1;
+    }
+
+    if (control_build_feed_now_request(app_id, feeder_session.token, 0.65,
+                                       request, sizeof(request),
+                                       &request_len) < 0 ||
+        !control_is_command(request, request_len) ||
+        control_handle_message(&feeder, &feeder_session, request, request_len,
+                               reply, sizeof(reply), &reply_len) != 1 ||
+        strcmp(reply, "OK|FEED_NOW|0.65") != 0 ||
+        feeder.params.auto_feeder.manual_feed_count != 1U ||
+        !doubles_close(feeder.params.auto_feeder.last_manual_feed_kg, 0.65) ||
+        device_validate(&feeder) < 0) {
+        fprintf(stderr, "Direct manual feeding failed\n");
+        return -1;
+    }
+
+    if (control_build_feed_now_request(app_id, feeder_session.token, 0.0,
+                                       request, sizeof(request),
+                                       &request_len) == 0 ||
+        control_build_feed_now_request(app_id, feeder_session.token, 1000.1,
+                                       request, sizeof(request),
+                                       &request_len) == 0) {
+        fprintf(stderr, "Invalid direct feed amount was accepted by builder\n");
+        return -1;
+    }
+
+    if (control_build_feed_now_request(app_id, pump_session.token, 0.5,
+                                       request, sizeof(request),
+                                       &request_len) < 0 ||
+        control_handle_message(&pump, &pump_session, request, request_len,
+                               reply, sizeof(reply), &reply_len) != 0 ||
+        strcmp(reply, "ERR|WRONG_DEVICE_TYPE") != 0 ||
+        feeder.params.auto_feeder.manual_feed_count != 1U) {
+        fprintf(stderr, "FEED_NOW on non-feeder was not rejected\n");
+        return -1;
+    }
+
+    written = snprintf(request, sizeof(request), "FEED_NOW %s %064d 1.0",
+                       app_id, 0);
+    if (written <= 0 ||
+        control_handle_message(&feeder, &feeder_session, request,
+                               (size_t)written, reply, sizeof(reply),
+                               &reply_len) != 0 ||
+        strcmp(reply, "ERR|UNAUTHENTICATED") != 0 ||
+        feeder.params.auto_feeder.manual_feed_count != 1U) {
+        fprintf(stderr, "Invalid direct-feed token was accepted\n");
+        return -1;
+    }
+
+    if (control_build_feed_now_request(app_id, feeder_session.token, 0.8,
+                                       request, sizeof(request),
+                                       &request_len) < 0 ||
+        control_handle_message(&feeder, &unauthenticated, request,
+                               request_len, reply, sizeof(reply),
+                               &reply_len) != 0 ||
+        strcmp(reply, "ERR|UNAUTHENTICATED") != 0 ||
+        feeder.params.auto_feeder.manual_feed_count != 1U) {
+        fprintf(stderr, "Unauthenticated direct feed changed device state\n");
+        return -1;
+    }
+
+    auth_session_revoke(&pump_session);
+    auth_session_revoke(&aerator_session);
+    auth_session_revoke(&feeder_session);
+    return 0;
+}
+
 int main(void)
 {
     if (test_device_power_and_password_helpers() < 0 ||
@@ -710,7 +842,8 @@ int main(void)
         test_authenticated_execution_flow() < 0 ||
         test_stream_framing_integration() < 0 ||
         test_parameter_setup_commands() < 0 ||
-        test_auto_feeder_setup_commands() < 0) {
+        test_auto_feeder_setup_commands() < 0 ||
+        test_direct_device_controls() < 0) {
         return EXIT_FAILURE;
     }
 

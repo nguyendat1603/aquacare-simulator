@@ -195,6 +195,8 @@ thực token (`auth_session_validate()` kiểm tra `<APP_ID>` và `<TOKEN>` củ
 - Bật/tắt thiết bị: `SET_POWER <APP_ID> <TOKEN> <ON|OFF>`
   - Phản hồi thành công: `OK|POWER|ON` hoặc `OK|POWER|OFF` (trạng thái mới được
     cập nhật đồng thời cho lệnh `INFO` và gói tin quét UDP `AQUACARE_HERE`).
+  - Với `WATER_PUMP` và `AERATOR`, Controller dùng `on`/`off` để chạy/dừng trực
+    tiếp; Device Server in thông số hoạt động khi chạy và trạng thái khi dừng.
 - Đổi mật khẩu thiết bị: `CHANGE_PASS <APP_ID> <TOKEN> <OLD_PASSWORD> <NEW_PASSWORD>`
   - Phản hồi thành công: `OK|PASSWORD_CHANGED` (mật khẩu mới áp dụng ngay cho
     các lần xác thực mới); sai mật khẩu cũ trả `ERR|WRONG_PASSWORD`.
@@ -212,6 +214,9 @@ thực token (`auth_session_validate()` kiểm tra `<APP_ID>` và `<TOKEN>` củ
   - Gửi lại cùng `HH:MM` sẽ cập nhật lượng thức ăn của lịch đã có; thời điểm trùng không tạo lịch mới.
   - Phản hồi thành công: `OK|FEED|<HH:MM>|<Wf>`; thiết bị khác loại trả `ERR|WRONG_DEVICE_TYPE`.
   - Server kiểm tra lịch bằng giờ địa phương của hệ thống, mô phỏng mỗi lịch tối đa một lần/ngày và in kết quả ra terminal.
+- Cho ăn trực tiếp không theo lịch (`AUTO_FEEDER`): `FEED_NOW <APP_ID> <TOKEN> <Wf>`
+  - Mô phỏng cấp thức ăn ngay với `Wf` (kg, `(0, 1000]`), tăng bộ đếm cho ăn trực tiếp trong bộ nhớ và in thông báo ra terminal.
+  - Phản hồi thành công: `OK|FEED_NOW|<Wf>`; lệnh chỉ áp dụng cho `AUTO_FEEDER` và yêu cầu phiên xác thực hợp lệ.
 - Các lệnh gửi nhầm loại thiết bị trả về `ERR|WRONG_DEVICE_TYPE`, tham số sai trả về `ERR|INVALID_ARGUMENT`.
 
 Sau khi `device_connection_open()` chuyển sang `CONNECTED`, `device_client` hiển
@@ -229,6 +234,16 @@ set-feed 17:30 1.0
 Hai lệnh trên thêm hoặc cập nhật hai lịch độc lập; thiết bị sẽ mô phỏng cho ăn
 đúng thời điểm bằng giờ hệ thống và in Device ID, thời điểm cùng Wf trên terminal
 Device Server.
+
+Điều khiển trực tiếp: dùng `on`/`off` để chạy hoặc dừng bơm và quạt sục khí;
+dùng `feed-now <Wf>` để mô phỏng cho ăn ngay, không thay đổi lịch đã thiết lập.
+Ví dụ:
+
+```text
+on
+off
+feed-now 0.5
+```
 
 Biên dịch và chạy kiểm thử điều khiển & thiết lập thông số trên Ubuntu/Linux:
 
@@ -253,6 +268,7 @@ Các hạng mục đã triển khai và kiểm thử trong repository:
 10. **Thiết lập thông số quạt sục khí bề mặt (1 điểm)**: Lệnh `SET_AERATOR <APP_ID> <TOKEN> <C> <schedules>` và lệnh client `set-aerator` cập nhật tốc độ quay và lịch hoạt động trong ngày (`control.h`, `control.c`, `device.c`, `device_server.c`, `device_client.c`, `test_control.c`).
 11. **Thiết lập thông số bộ cân bằng pH (1 điểm)**: Lệnh `SET_PH <APP_ID> <TOKEN> <Wca> <pHmin>` và lệnh client `set-ph` cập nhật lượng vôi bột và ngưỡng pH tối thiểu (`control.h`, `control.c`, `device_server.c`, `device_client.c`, `test_control.c`).
 12. **Thiết lập thông số máy cho ăn tự động (1 điểm)**: Lệnh `SET_FEED <APP_ID> <TOKEN> <HH:MM> <Wf>` và client `set-feed` thêm/cập nhật lịch riêng theo thời điểm, giới hạn 8 lịch và mô phỏng một lần mỗi ngày (`device.h`, `device.c`, `control.h`, `control.c`, `device_server.c`, `device_client.c`, `test_device.c`, `test_control.c`).
+13. **Điều khiển trực tiếp bơm, sục khí và cho ăn (1 điểm)**: `on`/`off` điều khiển trực tiếp `WATER_PUMP` và `AERATOR`; `feed-now <Wf>` mô phỏng cho ăn tức thời mà không sửa lịch. Tất cả yêu cầu điều khiển qua TCP đều cần token của phiên (`device.h`, `device.c`, `control.h`, `control.c`, `device_server.c`, `device_client.c`, `test_control.c`).
 
 Chạy toàn bộ các bộ kiểm thử nhanh trên Ubuntu/Linux:
 

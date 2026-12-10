@@ -163,6 +163,10 @@ static int send_and_print_reply(int socket_fd, const void *payload,
             memcmp(text, "OK|FEED|", 8U) == 0) {
             printf("Feeding schedule configured successfully: %.*s\n",
                    (int)(reply_length - 8U), text + 8U);
+        } else if (reply_length >= 12U &&
+                   memcmp(text, "OK|FEED_NOW|", 12U) == 0) {
+            printf("Direct feeding simulated successfully: Wf=%.*s kg\n",
+                   (int)(reply_length - 12U), text + 12U);
         } else {
             fwrite(text, 1U, reply_length, stdout);
             if (text[reply_length - 1U] != '\n') {
@@ -453,6 +457,40 @@ static int handle_set_feed_command(const struct device_connection *connection,
     return send_control_request(connection->socket_fd, request, request_len);
 }
 
+static int handle_feed_now_command(const struct device_connection *connection,
+                                   size_t argc, char *const *argv)
+{
+    char feed_buf[64];
+    const char *feed_str;
+    double feed_kg = 0.0;
+    char request[CONTROL_REQUEST_MAX_LEN + 1U];
+    size_t request_len = 0;
+
+    if (argc == 2U) {
+        feed_str = argv[1];
+    } else if (argc == 1U) {
+        if (prompt_line("Feed amount Wf (kg): ", feed_buf,
+                        sizeof(feed_buf)) < 0) {
+            puts("Cancelled.");
+            return 0;
+        }
+        feed_str = feed_buf;
+    } else {
+        puts("Usage: feed-now <feed_kg>");
+        return 0;
+    }
+
+    if (parse_double_value(feed_str, &feed_kg) < 0 ||
+        control_build_feed_now_request(connection->application_id,
+                                       connection->token, feed_kg,
+                                       request, sizeof(request),
+                                       &request_len) < 0) {
+        puts("Invalid feed amount (Wf in (0, 1000] kg).");
+        return 0;
+    }
+    return send_control_request(connection->socket_fd, request, request_len);
+}
+
 static void print_command_help(void)
 {
     puts("Commands:\n"
@@ -463,6 +501,7 @@ static void print_command_help(void)
          "  set-aerator [<C> <HH:MM-HH:MM,...>]       Set aerator rpm & schedules\n"
          "  set-ph [<Wca> <pHmin>]                    Set lime kg & pHmin\n"
          "  set-feed [<HH:MM> <Wf>]                   Set or update a feeding time\n"
+         "  feed-now [<Wf>]                           Simulate immediate feeding\n"
          "  help                                      Show this help\n"
          "  quit (or press Enter)                     Disconnect");
 }
@@ -474,7 +513,7 @@ static int wait_for_session(struct device_connection *connection)
         return -1;
     }
 
-    puts("Commands: info | on | off | passwd | set-pump | set-aerator | set-ph | set-feed | help | quit");
+    puts("Commands: info | on | off | passwd | set-pump | set-aerator | set-ph | set-feed | feed-now | help | quit");
     fputs("> ", stdout);
     fflush(stdout);
 
@@ -579,6 +618,11 @@ static int wait_for_session(struct device_connection *connection)
                 }
             } else if (strcmp(tokens[0], "set-feed") == 0) {
                 if (handle_set_feed_command(connection, argc_cmd, tokens) < 0) {
+                    device_connection_close(connection);
+                    return -1;
+                }
+            } else if (strcmp(tokens[0], "feed-now") == 0) {
+                if (handle_feed_now_command(connection, argc_cmd, tokens) < 0) {
                     device_connection_close(connection);
                     return -1;
                 }

@@ -62,6 +62,8 @@ struct auto_feeder_params {
     struct device_time_point feed_times[DEVICE_MAX_FEED_TIMES];
     double feed_amounts_kg[DEVICE_MAX_FEED_TIMES];
     size_t feed_time_count;
+    double last_manual_feed_kg;
+    uint64_t manual_feed_count;
 };
 
 union device_params {
@@ -140,6 +142,8 @@ int device_auto_feeder_schedule_due(
     int day_key,
     int last_fed_day[DEVICE_MAX_FEED_TIMES],
     size_t *out_schedule_index);
+int device_auto_feeder_feed_now(struct aquacare_device *device,
+                                double feed_kg);
 
 int device_validate(const struct aquacare_device *device);
 int device_format_summary(const struct aquacare_device *device,
