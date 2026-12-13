@@ -835,6 +835,249 @@ static int test_direct_device_controls(void)
     return 0;
 }
 
+static int test_get_info_all_device_types(void)
+{
+    struct aquacare_device env_sensor;
+    struct aquacare_device pump;
+    struct aquacare_device aerator;
+    struct aquacare_device ph_balancer;
+    struct aquacare_device feeder;
+    struct auth_session env_session = { 0 };
+    struct auth_session pump_session = { 0 };
+    struct auth_session aerator_session = { 0 };
+    struct auth_session ph_session = { 0 };
+    struct auth_session feeder_session = { 0 };
+    struct auth_session unauthenticated = { 0 };
+    char app_id[AUTH_APPLICATION_ID_LENGTH + 1];
+    char request[CONTROL_REQUEST_MAX_LEN + 1];
+    char reply[CONTROL_RESPONSE_MAX_LEN];
+    char formatted[1024];
+    size_t request_len = 0;
+    size_t reply_len = 0;
+    struct control_request parsed_req;
+    struct control_device_info info;
+    struct device_time_window aerator_wins[2] = {
+        { { 5U, 15U }, { 7U, 45U } },
+        { { 18U, 0U }, { 20U, 30U } }
+    };
+    struct device_time_point feeder_times[DEVICE_MAX_FEED_TIMES];
+    int sockets[2];
+    void *wire_msg = NULL;
+    uint32_t wire_len = 0;
+    static const char *const bad_responses[] = {
+        "ERR|UNAUTHENTICATED",
+        "OK|INFO|ENV_SENSOR|SEN-1|Sensor|ON|9001|9100|20|6.5",
+        "OK|INFO|ENV_SENSOR|SEN-1|Sensor|ON|9001|9100|55|6.5|7.5",
+        "OK|INFO|WATER_PUMP|PMP-1|Pump|OFF|0|9100|10|1",
+        "OK|INFO|AERATOR|AER-1|Aerator|ON|9003|9100|120|20:00-18:00",
+        "OK|INFO|PH_BALANCER|PHB-1|pH|OFF|9004|9100|2.5|7.0|15.0",
+        "OK|INFO|AUTO_FEEDER|FDR-1|Feeder|OFF|9005|9100|1.5|07:00@1.5,07:00@2.0|0|0",
+        "OK|INFO|AUTO_FEEDER|FDR-1|Feeder|OFF|9005|9100|1.5|07:00@1.5|0|0.5"
+    };
+
+    if (device_init_default(&env_sensor, DEVICE_TYPE_ENV_SENSOR,
+                            "SEN-INFO-01", "envPw1", 9001U) < 0 ||
+        device_set_name(&env_sensor, "Pond 1 Env Sensor") < 0 ||
+        device_set_env_sensor_params(&env_sensor, 22.35, 7.15, 7.82) < 0 ||
+        device_init_default(&pump, DEVICE_TYPE_WATER_PUMP,
+                            "PMP-INFO-01", "pumpPw1", 9002U) < 0 ||
+        device_set_power(&pump, true) < 0 ||
+        device_set_water_pump_params(&pump, 15.75, 3.25) < 0 ||
+        device_init_default(&aerator, DEVICE_TYPE_AERATOR,
+                            "AER-INFO-01", "aerPw1", 9003U) < 0 ||
+        device_set_aerator_params(&aerator, 185.5, aerator_wins, 2U) < 0 ||
+        device_init_default(&ph_balancer, DEVICE_TYPE_PH_BALANCER,
+                            "PHB-INFO-01", "phPw1", 9004U) < 0 ||
+        device_set_ph_balancer_params(&ph_balancer, 4.2, 6.85, 6.72) < 0 ||
+        device_init_default(&feeder, DEVICE_TYPE_AUTO_FEEDER,
+                            "FDR-INFO-01", "feedPw1", 9005U) < 0 ||
+        auth_application_id_generate(app_id) < 0) {
+        fprintf(stderr, "Failed initializing devices for GET_INFO tests\n");
+        return -1;
+    }
+
+    for (size_t i = 0; i < DEVICE_MAX_FEED_TIMES; ++i) {
+        feeder_times[i].hour = (uint8_t)(6U + i * 2U);
+        feeder_times[i].minute = 15U;
+    }
+    if (device_set_auto_feeder_params(&feeder, 1.25, feeder_times,
+                                      DEVICE_MAX_FEED_TIMES) < 0 ||
+        device_set_auto_feeder_schedule(
+            &feeder, (struct device_time_point){ 8U, 15U }, 2.35) < 0 ||
+        device_auto_feeder_feed_now(&feeder, 0.75) < 0) {
+        fprintf(stderr, "Failed setting up AUTO_FEEDER for GET_INFO tests\n");
+        return -1;
+    }
+
+    if (auth_session_authenticate(&env_session, app_id, "envPw1",
+                                  env_sensor.password) != 1 ||
+        auth_session_authenticate(&pump_session, app_id, "pumpPw1",
+                                  pump.password) != 1 ||
+        auth_session_authenticate(&aerator_session, app_id, "aerPw1",
+                                  aerator.password) != 1 ||
+        auth_session_authenticate(&ph_session, app_id, "phPw1",
+                                  ph_balancer.password) != 1 ||
+        auth_session_authenticate(&feeder_session, app_id, "feedPw1",
+                                  feeder.password) != 1) {
+        fprintf(stderr, "Failed authenticating GET_INFO test sessions\n");
+        return -1;
+    }
+
+    /* Codec & unauthenticated checks */
+    if (control_build_get_info_request(app_id, env_session.token,
+                                       request, sizeof(request),
+                                       &request_len) < 0 ||
+        !control_is_command(request, request_len) ||
+        control_parse_request(request, request_len, &parsed_req) < 0 ||
+        parsed_req.type != CONTROL_CMD_GET_INFO ||
+        control_handle_message(&env_sensor, &unauthenticated, request,
+                               request_len, reply, sizeof(reply),
+                               &reply_len) != 0 ||
+        strcmp(reply, "ERR|UNAUTHENTICATED") != 0) {
+        fprintf(stderr, "GET_INFO codec or unauth rejection failed\n");
+        return -1;
+    }
+
+    int extra_n = snprintf(request, sizeof(request), "GET_INFO %s %s EXTRA",
+                           app_id, env_session.token);
+    if (extra_n <= 0 ||
+        control_parse_request(request, (size_t)extra_n, &parsed_req) == 0) {
+        fprintf(stderr, "GET_INFO with extra token was accepted\n");
+        return -1;
+    }
+
+    /* 1. ENV_SENSOR */
+    if (control_build_get_info_request(app_id, env_session.token,
+                                       request, sizeof(request),
+                                       &request_len) < 0 ||
+        control_handle_message(&env_sensor, &env_session, request, request_len,
+                               reply, sizeof(reply), &reply_len) != 1 ||
+        control_parse_info_response(reply, reply_len, &info) < 0 ||
+        info.type != DEVICE_TYPE_ENV_SENSOR ||
+        strcmp(info.id, "SEN-INFO-01") != 0 ||
+        strcmp(info.name, "Pond 1 Env Sensor") != 0 ||
+        !info.is_on || info.tcp_port != 9001U ||
+        !doubles_close(info.params.env_sensor.salinity_ppt, 22.35) ||
+        !doubles_close(info.params.env_sensor.oxygen_mg_l, 7.15) ||
+        !doubles_close(info.params.env_sensor.ph, 7.82) ||
+        control_format_device_info(&info, formatted, sizeof(formatted)) < 0 ||
+        strstr(formatted, "22.35 ppt") == NULL) {
+        fprintf(stderr, "GET_INFO ENV_SENSOR check failed\n");
+        return -1;
+    }
+
+    /* 2. WATER_PUMP */
+    if (control_build_get_info_request(app_id, pump_session.token,
+                                       request, sizeof(request),
+                                       &request_len) < 0 ||
+        control_handle_message(&pump, &pump_session, request, request_len,
+                               reply, sizeof(reply), &reply_len) != 1 ||
+        control_parse_info_response(reply, reply_len, &info) < 0 ||
+        info.type != DEVICE_TYPE_WATER_PUMP || !info.is_on ||
+        !doubles_close(info.params.water_pump.flow_rate_m3_per_h, 15.75) ||
+        !doubles_close(info.params.water_pump.duration_hours, 3.25) ||
+        control_format_device_info(&info, formatted, sizeof(formatted)) < 0 ||
+        strstr(formatted, "15.75 m3/h") == NULL) {
+        fprintf(stderr, "GET_INFO WATER_PUMP check failed\n");
+        return -1;
+    }
+
+    /* 3. AERATOR */
+    if (control_build_get_info_request(app_id, aerator_session.token,
+                                       request, sizeof(request),
+                                       &request_len) < 0 ||
+        control_handle_message(&aerator, &aerator_session, request, request_len,
+                               reply, sizeof(reply), &reply_len) != 1 ||
+        control_parse_info_response(reply, reply_len, &info) < 0 ||
+        info.type != DEVICE_TYPE_AERATOR || info.is_on ||
+        !doubles_close(info.params.aerator.speed_rpm, 185.5) ||
+        info.params.aerator.schedule_count != 2U ||
+        info.params.aerator.schedules[0].start.minute != 15U ||
+        info.params.aerator.schedules[1].end.hour != 20U ||
+        control_format_device_info(&info, formatted, sizeof(formatted)) < 0 ||
+        strstr(formatted, "05:15-07:45") == NULL) {
+        fprintf(stderr, "GET_INFO AERATOR check failed\n");
+        return -1;
+    }
+
+    /* 4. PH_BALANCER */
+    if (control_build_get_info_request(app_id, ph_session.token,
+                                       request, sizeof(request),
+                                       &request_len) < 0 ||
+        control_handle_message(&ph_balancer, &ph_session, request, request_len,
+                               reply, sizeof(reply), &reply_len) != 1 ||
+        control_parse_info_response(reply, reply_len, &info) < 0 ||
+        info.type != DEVICE_TYPE_PH_BALANCER ||
+        !doubles_close(info.params.ph_balancer.lime_kg, 4.2) ||
+        !doubles_close(info.params.ph_balancer.ph_min, 6.85) ||
+        !doubles_close(info.params.ph_balancer.current_ph, 6.72) ||
+        control_format_device_info(&info, formatted, sizeof(formatted)) < 0 ||
+        strstr(formatted, "4.20 kg") == NULL) {
+        fprintf(stderr, "GET_INFO PH_BALANCER check failed\n");
+        return -1;
+    }
+
+    /* 5. AUTO_FEEDER (8 schedules + manual feed) over socketpair framing */
+    if (socketpair(AF_UNIX, SOCK_STREAM, 0, sockets) < 0) {
+        perror("socketpair");
+        return -1;
+    }
+    if (control_build_get_info_request(app_id, feeder_session.token,
+                                       request, sizeof(request),
+                                       &request_len) < 0 ||
+        tcp_send_message(sockets[0], request, (uint32_t)request_len) < 0 ||
+        tcp_receive_message(sockets[1], &wire_msg, &wire_len) != 1 ||
+        control_handle_message(&feeder, &feeder_session, wire_msg, wire_len,
+                               reply, sizeof(reply), &reply_len) != 1 ||
+        tcp_send_message(sockets[1], reply, (uint32_t)reply_len) < 0) {
+        free(wire_msg);
+        close(sockets[0]);
+        close(sockets[1]);
+        fprintf(stderr, "GET_INFO AUTO_FEEDER framing exchange failed\n");
+        return -1;
+    }
+    free(wire_msg);
+    wire_msg = NULL;
+    if (tcp_receive_message(sockets[0], &wire_msg, &wire_len) != 1 ||
+        control_parse_info_response(wire_msg, wire_len, &info) < 0 ||
+        info.type != DEVICE_TYPE_AUTO_FEEDER ||
+        info.params.auto_feeder.feed_time_count != DEVICE_MAX_FEED_TIMES ||
+        !doubles_close(info.params.auto_feeder.feed_amounts_kg[1], 2.35) ||
+        info.params.auto_feeder.manual_feed_count != 1U ||
+        !doubles_close(info.params.auto_feeder.last_manual_feed_kg, 0.75) ||
+        control_format_device_info(&info, formatted, sizeof(formatted)) < 0 ||
+        strstr(formatted, "08:15 (2.35 kg)") == NULL) {
+        free(wire_msg);
+        close(sockets[0]);
+        close(sockets[1]);
+        fprintf(stderr, "GET_INFO AUTO_FEEDER response check failed\n");
+        return -1;
+    }
+    free(wire_msg);
+    close(sockets[0]);
+    close(sockets[1]);
+
+    /* Negative response parsing checks */
+    for (size_t i = 0;
+         i < sizeof(bad_responses) / sizeof(bad_responses[0]); ++i) {
+        if (control_parse_info_response(bad_responses[i],
+                                        strlen(bad_responses[i]), &info) == 0) {
+            fprintf(stderr, "Malformed GET_INFO response %zu was accepted\n",
+                    i);
+            return -1;
+        }
+    }
+
+    control_device_info_clear(&info);
+    control_request_clear(&parsed_req);
+    auth_session_revoke(&env_session);
+    auth_session_revoke(&pump_session);
+    auth_session_revoke(&aerator_session);
+    auth_session_revoke(&ph_session);
+    auth_session_revoke(&feeder_session);
+    return 0;
+}
+
 int main(void)
 {
     if (test_device_power_and_password_helpers() < 0 ||
@@ -843,7 +1086,8 @@ int main(void)
         test_stream_framing_integration() < 0 ||
         test_parameter_setup_commands() < 0 ||
         test_auto_feeder_setup_commands() < 0 ||
-        test_direct_device_controls() < 0) {
+        test_direct_device_controls() < 0 ||
+        test_get_info_all_device_types() < 0) {
         return EXIT_FAILURE;
     }
 

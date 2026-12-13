@@ -761,24 +761,21 @@ int device_auto_feeder_feed_now(struct aquacare_device *device,
     return 0;
 }
 
-int device_validate(const struct aquacare_device *device)
+int device_validate_params(enum device_type type,
+                           const union device_params *params)
 {
-    if (device == NULL || !is_known_device_type(device->type) ||
-        !device_id_is_valid(device->id) ||
-        !device_name_is_valid(device->name) ||
-        !device_password_is_valid(device->password) ||
-        device->tcp_port == 0U || device->discovery_port == 0U) {
+    if (!is_known_device_type(type) || params == NULL) {
         errno = EINVAL;
         return -1;
     }
 
-    switch (device->type) {
+    switch (type) {
     case DEVICE_TYPE_ENV_SENSOR:
-        if (!is_finite_closed_range(device->params.env_sensor.salinity_ppt,
+        if (!is_finite_closed_range(params->env_sensor.salinity_ppt,
                                     0.0, 50.0) ||
-            !is_finite_closed_range(device->params.env_sensor.oxygen_mg_l,
+            !is_finite_closed_range(params->env_sensor.oxygen_mg_l,
                                     0.0, 20.0) ||
-            !is_finite_closed_range(device->params.env_sensor.ph, 0.0, 14.0)) {
+            !is_finite_closed_range(params->env_sensor.ph, 0.0, 14.0)) {
             errno = EINVAL;
             return -1;
         }
@@ -786,25 +783,25 @@ int device_validate(const struct aquacare_device *device)
 
     case DEVICE_TYPE_WATER_PUMP:
         if (!is_finite_open_low_range(
-                device->params.water_pump.flow_rate_m3_per_h, 0.0, 10000.0) ||
+                params->water_pump.flow_rate_m3_per_h, 0.0, 10000.0) ||
             !is_finite_open_low_range(
-                device->params.water_pump.duration_hours, 0.0, 168.0)) {
+                params->water_pump.duration_hours, 0.0, 168.0)) {
             errno = EINVAL;
             return -1;
         }
         return 0;
 
     case DEVICE_TYPE_AERATOR:
-        if (!is_finite_open_low_range(device->params.aerator.speed_rpm,
+        if (!is_finite_open_low_range(params->aerator.speed_rpm,
                                       0.0, 10000.0) ||
-            device->params.aerator.schedule_count == 0U ||
-            device->params.aerator.schedule_count > DEVICE_MAX_SCHEDULES) {
+            params->aerator.schedule_count == 0U ||
+            params->aerator.schedule_count > DEVICE_MAX_SCHEDULES) {
             errno = EINVAL;
             return -1;
         }
-        for (size_t i = 0; i < device->params.aerator.schedule_count; ++i) {
+        for (size_t i = 0; i < params->aerator.schedule_count; ++i) {
             if (!device_time_window_is_valid(
-                    device->params.aerator.schedules[i])) {
+                    params->aerator.schedules[i])) {
                 errno = EINVAL;
                 return -1;
             }
@@ -812,11 +809,11 @@ int device_validate(const struct aquacare_device *device)
         return 0;
 
     case DEVICE_TYPE_PH_BALANCER:
-        if (!is_finite_open_low_range(device->params.ph_balancer.lime_kg,
+        if (!is_finite_open_low_range(params->ph_balancer.lime_kg,
                                       0.0, 1000.0) ||
-            !is_finite_open_low_range(device->params.ph_balancer.ph_min,
+            !is_finite_open_low_range(params->ph_balancer.ph_min,
                                       0.0, 14.0) ||
-            !is_finite_closed_range(device->params.ph_balancer.current_ph,
+            !is_finite_closed_range(params->ph_balancer.current_ph,
                                     0.0, 14.0)) {
             errno = EINVAL;
             return -1;
@@ -824,33 +821,33 @@ int device_validate(const struct aquacare_device *device)
         return 0;
 
     case DEVICE_TYPE_AUTO_FEEDER:
-        if (!is_finite_open_low_range(device->params.auto_feeder.feed_kg,
+        if (!is_finite_open_low_range(params->auto_feeder.feed_kg,
                                       0.0, 1000.0) ||
-            device->params.auto_feeder.feed_time_count == 0U ||
-            device->params.auto_feeder.feed_time_count > DEVICE_MAX_FEED_TIMES ||
-            (device->params.auto_feeder.manual_feed_count == 0U &&
-             device->params.auto_feeder.last_manual_feed_kg != 0.0) ||
-            (device->params.auto_feeder.manual_feed_count > 0U &&
+            params->auto_feeder.feed_time_count == 0U ||
+            params->auto_feeder.feed_time_count > DEVICE_MAX_FEED_TIMES ||
+            (params->auto_feeder.manual_feed_count == 0U &&
+             params->auto_feeder.last_manual_feed_kg != 0.0) ||
+            (params->auto_feeder.manual_feed_count > 0U &&
              !is_finite_open_low_range(
-                 device->params.auto_feeder.last_manual_feed_kg,
+                 params->auto_feeder.last_manual_feed_kg,
                  0.0, 1000.0))) {
             errno = EINVAL;
             return -1;
         }
-        for (size_t i = 0; i < device->params.auto_feeder.feed_time_count; ++i) {
+        for (size_t i = 0; i < params->auto_feeder.feed_time_count; ++i) {
             if (!device_time_point_is_valid(
-                    device->params.auto_feeder.feed_times[i]) ||
+                    params->auto_feeder.feed_times[i]) ||
                 !is_finite_open_low_range(
-                    device->params.auto_feeder.feed_amounts_kg[i],
+                    params->auto_feeder.feed_amounts_kg[i],
                     0.0, 1000.0)) {
                 errno = EINVAL;
                 return -1;
             }
             for (size_t j = 0; j < i; ++j) {
-                if (device->params.auto_feeder.feed_times[i].hour ==
-                        device->params.auto_feeder.feed_times[j].hour &&
-                    device->params.auto_feeder.feed_times[i].minute ==
-                        device->params.auto_feeder.feed_times[j].minute) {
+                if (params->auto_feeder.feed_times[i].hour ==
+                        params->auto_feeder.feed_times[j].hour &&
+                    params->auto_feeder.feed_times[i].minute ==
+                        params->auto_feeder.feed_times[j].minute) {
                     errno = EINVAL;
                     return -1;
                 }
@@ -864,14 +861,36 @@ int device_validate(const struct aquacare_device *device)
     }
 }
 
-int device_format_summary(const struct aquacare_device *device,
-                          char *buffer,
-                          size_t buffer_size)
+int device_validate(const struct aquacare_device *device)
+{
+    if (device == NULL || !is_known_device_type(device->type) ||
+        !device_id_is_valid(device->id) ||
+        !device_name_is_valid(device->name) ||
+        !device_password_is_valid(device->password) ||
+        device->tcp_port == 0U || device->discovery_port == 0U) {
+        errno = EINVAL;
+        return -1;
+    }
+
+    return device_validate_params(device->type, &device->params);
+}
+
+int device_format_info_fields(enum device_type type,
+                              const char *id,
+                              const char *name,
+                              bool is_on,
+                              uint16_t tcp_port,
+                              uint16_t discovery_port,
+                              const union device_params *params,
+                              char *buffer,
+                              size_t buffer_size)
 {
     size_t offset = 0;
 
-    if (device == NULL || buffer == NULL || buffer_size == 0 ||
-        device_validate(device) < 0) {
+    if (!is_known_device_type(type) || !device_id_is_valid(id) ||
+        !device_name_is_valid(name) || tcp_port == 0U ||
+        discovery_port == 0U || params == NULL || buffer == NULL ||
+        buffer_size == 0U || device_validate_params(type, params) < 0) {
         errno = EINVAL;
         return -1;
     }
@@ -883,43 +902,43 @@ int device_format_summary(const struct aquacare_device *device,
                    "  State          : %s\n"
                    "  TCP Port       : %u\n"
                    "  Discovery Port : %u\n",
-                   device_type_to_string(device->type),
-                   device_type_display_name(device->type),
-                   device->id,
-                   device->name,
-                   device->is_on ? "ON" : "OFF",
-                   (unsigned int)device->tcp_port,
-                   (unsigned int)device->discovery_port) < 0) {
+                   device_type_to_string(type),
+                   device_type_display_name(type),
+                   id,
+                   name,
+                   is_on ? "ON" : "OFF",
+                   (unsigned int)tcp_port,
+                   (unsigned int)discovery_port) < 0) {
         return -1;
     }
 
-    switch (device->type) {
+    switch (type) {
     case DEVICE_TYPE_ENV_SENSOR:
         return append_fmt(buffer, buffer_size, &offset,
                           "  Salinity       : %.2f ppt\n"
                           "  Oxygen         : %.2f mg/L\n"
                           "  pH             : %.2f\n",
-                          device->params.env_sensor.salinity_ppt,
-                          device->params.env_sensor.oxygen_mg_l,
-                          device->params.env_sensor.ph);
+                          params->env_sensor.salinity_ppt,
+                          params->env_sensor.oxygen_mg_l,
+                          params->env_sensor.ph);
 
     case DEVICE_TYPE_WATER_PUMP:
         return append_fmt(buffer, buffer_size, &offset,
                           "  Flow Rate (V)  : %.2f m3/h\n"
                           "  Duration (T)   : %.2f h\n",
-                          device->params.water_pump.flow_rate_m3_per_h,
-                          device->params.water_pump.duration_hours);
+                          params->water_pump.flow_rate_m3_per_h,
+                          params->water_pump.duration_hours);
 
     case DEVICE_TYPE_AERATOR:
         if (append_fmt(buffer, buffer_size, &offset,
                        "  Speed (C)      : %.2f rpm\n"
                        "  Schedules      : ",
-                       device->params.aerator.speed_rpm) < 0) {
+                       params->aerator.speed_rpm) < 0) {
             return -1;
         }
-        for (size_t i = 0; i < device->params.aerator.schedule_count; ++i) {
+        for (size_t i = 0; i < params->aerator.schedule_count; ++i) {
             const struct device_time_window *w =
-                &device->params.aerator.schedules[i];
+                &params->aerator.schedules[i];
 
             if (append_fmt(buffer, buffer_size, &offset,
                            "%s%02u:%02u-%02u:%02u",
@@ -938,27 +957,27 @@ int device_format_summary(const struct aquacare_device *device,
                           "  Lime (Wca)     : %.2f kg\n"
                           "  Min pH (pHmin) : %.2f\n"
                           "  Current pH     : %.2f\n",
-                          device->params.ph_balancer.lime_kg,
-                          device->params.ph_balancer.ph_min,
-                          device->params.ph_balancer.current_ph);
+                          params->ph_balancer.lime_kg,
+                          params->ph_balancer.ph_min,
+                          params->ph_balancer.current_ph);
 
     case DEVICE_TYPE_AUTO_FEEDER:
         if (append_fmt(buffer, buffer_size, &offset,
                        "  Feed (Wf)      : %.2f kg (most recently configured)\n"
                        "  Feed Schedule  : ",
-                       device->params.auto_feeder.feed_kg) < 0) {
+                       params->auto_feeder.feed_kg) < 0) {
             return -1;
         }
-        for (size_t i = 0; i < device->params.auto_feeder.feed_time_count; ++i) {
+        for (size_t i = 0; i < params->auto_feeder.feed_time_count; ++i) {
             const struct device_time_point *t =
-                &device->params.auto_feeder.feed_times[i];
+                &params->auto_feeder.feed_times[i];
 
             if (append_fmt(buffer, buffer_size, &offset,
                            "%s%02u:%02u (%.2f kg)",
                            i > 0 ? ", " : "",
                            (unsigned int)t->hour,
                            (unsigned int)t->minute,
-                           device->params.auto_feeder.feed_amounts_kg[i]) < 0) {
+                           params->auto_feeder.feed_amounts_kg[i]) < 0) {
                 return -1;
             }
         }
@@ -969,13 +988,33 @@ int device_format_summary(const struct aquacare_device *device,
                           "  Manual Feeds   : %llu"
                           " (last Wf %.2f kg)\n",
                           (unsigned long long)
-                              device->params.auto_feeder.manual_feed_count,
-                          device->params.auto_feeder.last_manual_feed_kg);
+                              params->auto_feeder.manual_feed_count,
+                          params->auto_feeder.last_manual_feed_kg);
 
     default:
         errno = EINVAL;
         return -1;
     }
+}
+
+int device_format_summary(const struct aquacare_device *device,
+                          char *buffer,
+                          size_t buffer_size)
+{
+    if (device == NULL || device_validate(device) < 0) {
+        errno = EINVAL;
+        return -1;
+    }
+
+    return device_format_info_fields(device->type,
+                                     device->id,
+                                     device->name,
+                                     device->is_on,
+                                     device->tcp_port,
+                                     device->discovery_port,
+                                     &device->params,
+                                     buffer,
+                                     buffer_size);
 }
 
 void device_print_info(const struct aquacare_device *device, FILE *stream)

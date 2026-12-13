@@ -146,6 +146,17 @@ int device_auto_feeder_feed_now(struct aquacare_device *device,
                                 double feed_kg);
 
 int device_validate(const struct aquacare_device *device);
+int device_validate_params(enum device_type type,
+                           const union device_params *params);
+int device_format_info_fields(enum device_type type,
+                              const char *id,
+                              const char *name,
+                              bool is_on,
+                              uint16_t tcp_port,
+                              uint16_t discovery_port,
+                              const union device_params *params,
+                              char *buffer,
+                              size_t buffer_size);
 int device_format_summary(const struct aquacare_device *device,
                           char *buffer,
                           size_t buffer_size);

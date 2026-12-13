@@ -288,6 +288,67 @@ static int send_control_request(int socket_fd, const char *request,
     return send_and_print_reply(socket_fd, request, (uint32_t)request_len);
 }
 
+static int fetch_and_print_device_info(struct device_connection *connection)
+{
+    char request[CONTROL_REQUEST_MAX_LEN + 1U];
+    size_t request_len = 0;
+    void *reply = NULL;
+    uint32_t reply_length = 0;
+    struct control_device_info info;
+    char formatted[1024];
+    int recv_status;
+
+    if (control_build_get_info_request(connection->application_id,
+                                       connection->token,
+                                       request, sizeof(request),
+                                       &request_len) < 0) {
+        fprintf(stderr, "Could not build GET_INFO request\n");
+        return -1;
+    }
+    if (tcp_send_message(connection->socket_fd, request,
+                         (uint32_t)request_len) < 0) {
+        memset(request, 0, sizeof(request));
+        perror("tcp_send_message");
+        return -1;
+    }
+    memset(request, 0, sizeof(request));
+
+    recv_status = tcp_receive_message(connection->socket_fd, &reply,
+                                      &reply_length);
+    if (recv_status != 1) {
+        if (recv_status == 0) {
+            fprintf(stderr, "Device closed the connection\n");
+        } else {
+            perror("tcp_receive_message");
+        }
+        return -1;
+    }
+
+    if (control_parse_info_response(reply, reply_length, &info) == 0 &&
+        control_format_device_info(&info, formatted, sizeof(formatted)) == 0) {
+        connection->device.type = info.type;
+        connection->device.is_on = info.is_on;
+        memcpy(connection->device.name, info.name,
+               sizeof(connection->device.name));
+        fputs(formatted, stdout);
+    } else if (reply_length > 0U) {
+        const char *text = reply;
+
+        fwrite(text, 1U, reply_length, stdout);
+        if (text[reply_length - 1U] != '\n') {
+            putchar('\n');
+        }
+    } else {
+        fprintf(stderr, "Empty device info reply\n");
+    }
+
+    if (reply != NULL) {
+        memset(reply, 0, reply_length);
+        free(reply);
+    }
+    return 0;
+}
+
 static int handle_set_pump_command(const struct device_connection *connection,
                                    size_t argc, char *const *argv)
 {
@@ -494,7 +555,7 @@ static int handle_feed_now_command(const struct device_connection *connection,
 static void print_command_help(void)
 {
     puts("Commands:\n"
-         "  info                                      Show device info\n"
+         "  info | params | status | get-info         Get device info & parameters\n"
          "  on | off                                  Turn device ON/OFF\n"
          "  passwd                                    Change device password\n"
          "  set-pump [<V> <T>]                        Set pump flow & hours\n"
@@ -508,12 +569,12 @@ static void print_command_help(void)
 
 static int wait_for_session(struct device_connection *connection)
 {
-    if (send_and_print_reply(connection->socket_fd, "INFO", 4U) < 0) {
+    if (fetch_and_print_device_info(connection) < 0) {
         device_connection_close(connection);
         return -1;
     }
 
-    puts("Commands: info | on | off | passwd | set-pump | set-aerator | set-ph | set-feed | feed-now | help | quit");
+    puts("Commands: info | params | on | off | passwd | set-pump | set-aerator | set-ph | set-feed | feed-now | help | quit");
     fputs("> ", stdout);
     fflush(stdout);
 
@@ -569,8 +630,12 @@ static int wait_for_session(struct device_connection *connection)
             }
 
             argc_cmd = split_cmd_tokens(line, tokens, 5U);
-            if (argc_cmd == 1U && strcmp(tokens[0], "info") == 0) {
-                if (send_and_print_reply(connection->socket_fd, "INFO", 4U) < 0) {
+            if (argc_cmd == 1U &&
+                (strcmp(tokens[0], "info") == 0 ||
+                 strcmp(tokens[0], "params") == 0 ||
+                 strcmp(tokens[0], "status") == 0 ||
+                 strcmp(tokens[0], "get-info") == 0)) {
+                if (fetch_and_print_device_info(connection) < 0) {
                     device_connection_close(connection);
                     return -1;
                 }

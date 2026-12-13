@@ -1,4 +1,4 @@
-﻿# aquacare-simulator
+# aquacare-simulator
 Hệ thống chăm sóc hải sản trong hồ nuôi bao gồm các bộ phận:
  - Các cảm biến môi trường đo đạc nồng độ muối, nồng độ oxi, độ pH trong nước
  - Bộ phận bơm nước với lưu lượng V (m3/giờ) và bơm trong T (giờ) do người dùng thiết lập.
@@ -217,6 +217,14 @@ thực token (`auth_session_validate()` kiểm tra `<APP_ID>` và `<TOKEN>` củ
 - Cho ăn trực tiếp không theo lịch (`AUTO_FEEDER`): `FEED_NOW <APP_ID> <TOKEN> <Wf>`
   - Mô phỏng cấp thức ăn ngay với `Wf` (kg, `(0, 1000]`), tăng bộ đếm cho ăn trực tiếp trong bộ nhớ và in thông báo ra terminal.
   - Phản hồi thành công: `OK|FEED_NOW|<Wf>`; lệnh chỉ áp dụng cho `AUTO_FEEDER` và yêu cầu phiên xác thực hợp lệ.
+- Lấy thông tin, thông số từng loại thiết bị: `GET_INFO <APP_ID> <TOKEN>`
+  - Yêu cầu phiên xác thực hợp lệ; trả về thông tin chung (`TYPE`, `ID`, `NAME`, `ON/OFF`, `TCP_PORT`, `DISCOVERY_PORT`) cùng toàn bộ thông số riêng của thiết bị đang kết nối:
+    - `ENV_SENSOR`: `OK|INFO|ENV_SENSOR|<ID>|<NAME>|<STATE>|<TCP_PORT>|<DISC_PORT>|<salinity_ppt>|<oxygen_mg_l>|<ph>`
+    - `WATER_PUMP`: `OK|INFO|WATER_PUMP|<ID>|<NAME>|<STATE>|<TCP_PORT>|<DISC_PORT>|<V>|<T>`
+    - `AERATOR`: `OK|INFO|AERATOR|<ID>|<NAME>|<STATE>|<TCP_PORT>|<DISC_PORT>|<C>|<HH:MM-HH:MM,...>`
+    - `PH_BALANCER`: `OK|INFO|PH_BALANCER|<ID>|<NAME>|<STATE>|<TCP_PORT>|<DISC_PORT>|<Wca>|<pHmin>|<current_ph>`
+    - `AUTO_FEEDER`: `OK|INFO|AUTO_FEEDER|<ID>|<NAME>|<STATE>|<TCP_PORT>|<DISC_PORT>|<Wf>|<HH:MM@Wf,...>|<manual_feed_count>|<last_manual_feed_kg>`
+  - Trên `device_client`, các lệnh `info`, `params`, `status`, `get-info` gửi `GET_INFO`, phân tích phản hồi có cấu trúc và hiển thị thông số tương ứng theo loại thiết bị.
 - Các lệnh gửi nhầm loại thiết bị trả về `ERR|WRONG_DEVICE_TYPE`, tham số sai trả về `ERR|INVALID_ARGUMENT`.
 
 Sau khi `device_connection_open()` chuyển sang `CONNECTED`, `device_client` hiển
@@ -269,6 +277,7 @@ Các hạng mục đã triển khai và kiểm thử trong repository:
 11. **Thiết lập thông số bộ cân bằng pH (1 điểm)**: Lệnh `SET_PH <APP_ID> <TOKEN> <Wca> <pHmin>` và lệnh client `set-ph` cập nhật lượng vôi bột và ngưỡng pH tối thiểu (`control.h`, `control.c`, `device_server.c`, `device_client.c`, `test_control.c`).
 12. **Thiết lập thông số máy cho ăn tự động (1 điểm)**: Lệnh `SET_FEED <APP_ID> <TOKEN> <HH:MM> <Wf>` và client `set-feed` thêm/cập nhật lịch riêng theo thời điểm, giới hạn 8 lịch và mô phỏng một lần mỗi ngày (`device.h`, `device.c`, `control.h`, `control.c`, `device_server.c`, `device_client.c`, `test_device.c`, `test_control.c`).
 13. **Điều khiển trực tiếp bơm, sục khí và cho ăn (1 điểm)**: `on`/`off` điều khiển trực tiếp `WATER_PUMP` và `AERATOR`; `feed-now <Wf>` mô phỏng cho ăn tức thời mà không sửa lịch. Tất cả yêu cầu điều khiển qua TCP đều cần token của phiên (`device.h`, `device.c`, `control.h`, `control.c`, `device_server.c`, `device_client.c`, `test_control.c`).
+14. **Lấy thông tin, thông số mỗi loại thiết bị (2 điểm)**: Lệnh có xác thực `GET_INFO <APP_ID> <TOKEN>` trả về thông tin chung và thông số riêng cho cả 5 loại thiết bị (`ENV_SENSOR`, `WATER_PUMP`, `AERATOR`, `PH_BALANCER`, `AUTO_FEEDER`); phía client phân tích và hiển thị có cấu trúc qua `info`/`params`/`status`/`get-info` (`device.h`, `device.c`, `control.h`, `control.c`, `device_server.c`, `device_client.c`, `test_control.c`).
 
 Chạy toàn bộ các bộ kiểm thử nhanh trên Ubuntu/Linux:
 

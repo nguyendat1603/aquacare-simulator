@@ -621,6 +621,10 @@ static int handle_tcp_command(struct client_state *client,
                        (unsigned long long)
                            device->params.auto_feeder.manual_feed_count,
                        client->auth.application_id);
+            } else if (strncmp(control_reply, "OK|INFO|", 8U) == 0) {
+                printf("Control: device %s (%s) info/params queried by %s\n",
+                       device->id, device_type_to_string(device->type),
+                       client->auth.application_id);
             }
             fflush(stdout);
         }

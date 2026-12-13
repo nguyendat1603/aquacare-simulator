@@ -8,7 +8,7 @@
 #include <stddef.h>
 
 #define CONTROL_REQUEST_MAX_LEN 512U
-#define CONTROL_RESPONSE_MAX_LEN 256U
+#define CONTROL_RESPONSE_MAX_LEN 512U
 
 enum control_command_type {
     CONTROL_CMD_NONE = 0,
@@ -18,7 +18,18 @@ enum control_command_type {
     CONTROL_CMD_SET_AERATOR = 4,
     CONTROL_CMD_SET_PH = 5,
     CONTROL_CMD_SET_FEED = 6,
-    CONTROL_CMD_FEED_NOW = 7
+    CONTROL_CMD_FEED_NOW = 7,
+    CONTROL_CMD_GET_INFO = 8
+};
+
+struct control_device_info {
+    enum device_type type;
+    char id[DEVICE_ID_MAX_LEN];
+    char name[DEVICE_NAME_MAX_LEN];
+    bool is_on;
+    uint16_t tcp_port;
+    uint16_t discovery_port;
+    union device_params params;
 };
 
 struct control_request {
@@ -98,6 +109,22 @@ int control_build_feed_now_request(const char *application_id,
                                    char *buffer,
                                    size_t buffer_size,
                                    size_t *out_length);
+
+int control_build_get_info_request(const char *application_id,
+                                   const char *token,
+                                   char *buffer,
+                                   size_t buffer_size,
+                                   size_t *out_length);
+
+void control_device_info_clear(struct control_device_info *info);
+
+int control_parse_info_response(const void *message,
+                                size_t length,
+                                struct control_device_info *out_info);
+
+int control_format_device_info(const struct control_device_info *info,
+                               char *buffer,
+                               size_t buffer_size);
 
 int control_is_command(const void *message, size_t length);
 
