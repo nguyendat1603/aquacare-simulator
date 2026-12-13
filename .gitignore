@@ -1,5 +1,6 @@
 *.o
 *.exe
+*.log
 tcp_server
 tcp_client
 test_tcp_stream
@@ -11,3 +12,4 @@ device_client
 test_auth
 test_connection
 test_control
+test_device_log

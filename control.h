@@ -8,7 +8,9 @@
 #include <stddef.h>
 
 #define CONTROL_REQUEST_MAX_LEN 512U
-#define CONTROL_RESPONSE_MAX_LEN 256U
+#define CONTROL_RESPONSE_MAX_LEN 512U
+#define CONTROL_DEFAULT_LOG_COUNT 10U
+#define CONTROL_MAX_LOG_COUNT 32U
 
 enum control_command_type {
     CONTROL_CMD_NONE = 0,
@@ -18,7 +20,9 @@ enum control_command_type {
     CONTROL_CMD_SET_AERATOR = 4,
     CONTROL_CMD_SET_PH = 5,
     CONTROL_CMD_SET_FEED = 6,
-    CONTROL_CMD_FEED_NOW = 7
+    CONTROL_CMD_FEED_NOW = 7,
+    CONTROL_CMD_GET_STATUS = 8,
+    CONTROL_CMD_GET_LOGS = 9
 };
 
 struct control_request {
@@ -40,6 +44,7 @@ struct control_request {
     struct device_time_point feed_time;
     double feed_kg;
     double direct_feed_kg;
+    size_t log_count;
 };
 
 void control_request_clear(struct control_request *req);
@@ -98,6 +103,23 @@ int control_build_feed_now_request(const char *application_id,
                                    char *buffer,
                                    size_t buffer_size,
                                    size_t *out_length);
+
+int control_build_get_status_request(const char *application_id,
+                                     const char *token,
+                                     char *buffer,
+                                     size_t buffer_size,
+                                     size_t *out_length);
+
+int control_build_get_logs_request(const char *application_id,
+                                   const char *token,
+                                   size_t max_entries,
+                                   char *buffer,
+                                   size_t buffer_size,
+                                   size_t *out_length);
+
+int control_parse_status_response(const char *response,
+                                  size_t length,
+                                  struct aquacare_device *out_device);
 
 int control_is_command(const void *message, size_t length);
 

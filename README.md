@@ -120,7 +120,7 @@ Các chương trình kèm theo:
 Biên dịch trên Ubuntu/Linux:
 
 ```sh
-gcc -Wall -Wextra -std=c11 tcp_stream.c device.c discovery.c auth.c control.c device_server.c -o device_server
+gcc -Wall -Wextra -std=c11 tcp_stream.c device.c discovery.c auth.c control.c device_log.c device_server.c -o device_server
 gcc -Wall -Wextra -std=c11 device.c discovery.c device_scanner.c -o device_scanner
 gcc -Wall -Wextra -std=c11 -pthread device.c discovery.c test_discovery.c -o test_discovery
 ./test_discovery
@@ -217,14 +217,20 @@ thực token (`auth_session_validate()` kiểm tra `<APP_ID>` và `<TOKEN>` củ
 - Cho ăn trực tiếp không theo lịch (`AUTO_FEEDER`): `FEED_NOW <APP_ID> <TOKEN> <Wf>`
   - Mô phỏng cấp thức ăn ngay với `Wf` (kg, `(0, 1000]`), tăng bộ đếm cho ăn trực tiếp trong bộ nhớ và in thông báo ra terminal.
   - Phản hồi thành công: `OK|FEED_NOW|<Wf>`; lệnh chỉ áp dụng cho `AUTO_FEEDER` và yêu cầu phiên xác thực hợp lệ.
+- Lấy thông tin, thông số chi tiết từng loại thiết bị có xác thực: `GET_STATUS <APP_ID> <TOKEN>`
+  - Trả về khung dữ liệu có cấu trúc `OK|STATUS|<TYPE>|<ID>|<ON|OFF>|<TCP_PORT>|<UDP_PORT>|<NAME>|...` kèm đầy đủ thông số riêng của cả 5 loại thiết bị (`ENV_SENSOR`, `WATER_PUMP`, `AERATOR`, `PH_BALANCER`, `AUTO_FEEDER`) mà không lộ mật khẩu.
+  - Phía client dùng `control_parse_status_response()` giải mã về `struct aquacare_device` và hiển thị qua lệnh `status`.
+- Ghi và truy vấn log hoạt động trên mỗi thiết bị (`device_log.h`, `device_log.c`):
+  - Mỗi `device_server` tự ghi log có dấu thời gian `[YYYY-MM-DD HH:MM:SS] [<DEVICE_ID>] [<CATEGORY>] ...` ra file `<device_id>.log` (hoặc `--log-file <path>`) và giữ 32 dòng gần nhất trong bộ đệm vòng (lọc ký tự xuống dòng chống chèn dòng giả, không ghi mật khẩu hay token).
+  - Lệnh `GET_LOGS <APP_ID> <TOKEN> [COUNT]` (`logs [count]` trên `device_client`, tối đa 32 dòng) trả về `OK|LOGS|<returned>|<total>\n...`.
 - Các lệnh gửi nhầm loại thiết bị trả về `ERR|WRONG_DEVICE_TYPE`, tham số sai trả về `ERR|INVALID_ARGUMENT`.
 
-Sau khi `device_connection_open()` chuyển sang `CONNECTED`, `device_client` hiển
-thị thông tin thiết bị hiện tại và mở phiên tương tác với các lệnh: `info`,
-`on`, `off`, `passwd`, `set-pump`, `set-aerator`, `set-ph`, `set-feed`, `help`,
-`quit` (hoặc nhấn Enter để ngắt kết nối). Lệnh `set-feed <HH:MM> <Wf>` sử dụng
-token của phiên đang kết nối; có thể nhập lệnh không tham số để được hỏi lần
-lượt thời điểm và lượng thức ăn. Ví dụ:
+Sau khi `device_connection_open()` chuyển sang `CONNECTED`, `device_client` tự
+truy vấn trạng thái xác thực của thiết bị và mở phiên tương tác với các lệnh:
+`status`, `logs`, `info`, `on`, `off`, `passwd`, `set-pump`, `set-aerator`,
+`set-ph`, `set-feed`, `feed-now`, `help`, `quit` (hoặc nhấn Enter để ngắt kết
+nối). Lệnh `set-feed <HH:MM> <Wf>` sử dụng token của phiên đang kết nối; có thể
+nhập lệnh không tham số để được hỏi lần lượt thời điểm và lượng thức ăn. Ví dụ:
 
 ```text
 set-feed 08:00 0.5
@@ -250,6 +256,8 @@ Biên dịch và chạy kiểm thử điều khiển & thiết lập thông số
 ```sh
 gcc -Wall -Wextra -std=c11 -pthread tcp_stream.c device.c auth.c control.c test_control.c -o test_control
 ./test_control
+gcc -Wall -Wextra -std=c11 device.c device_log.c test_device_log.c -o test_device_log
+./test_device_log
 ```
 
 ## Tổng kết các phần đã hoàn thành (ver1.0)
@@ -269,6 +277,8 @@ Các hạng mục đã triển khai và kiểm thử trong repository:
 11. **Thiết lập thông số bộ cân bằng pH (1 điểm)**: Lệnh `SET_PH <APP_ID> <TOKEN> <Wca> <pHmin>` và lệnh client `set-ph` cập nhật lượng vôi bột và ngưỡng pH tối thiểu (`control.h`, `control.c`, `device_server.c`, `device_client.c`, `test_control.c`).
 12. **Thiết lập thông số máy cho ăn tự động (1 điểm)**: Lệnh `SET_FEED <APP_ID> <TOKEN> <HH:MM> <Wf>` và client `set-feed` thêm/cập nhật lịch riêng theo thời điểm, giới hạn 8 lịch và mô phỏng một lần mỗi ngày (`device.h`, `device.c`, `control.h`, `control.c`, `device_server.c`, `device_client.c`, `test_device.c`, `test_control.c`).
 13. **Điều khiển trực tiếp bơm, sục khí và cho ăn (1 điểm)**: `on`/`off` điều khiển trực tiếp `WATER_PUMP` và `AERATOR`; `feed-now <Wf>` mô phỏng cho ăn tức thời mà không sửa lịch. Tất cả yêu cầu điều khiển qua TCP đều cần token của phiên (`device.h`, `device.c`, `control.h`, `control.c`, `device_server.c`, `device_client.c`, `test_control.c`).
+14. **Lấy thông tin, thông số mỗi loại thiết bị (2 điểm)**: Lệnh có xác thực `GET_STATUS <APP_ID> <TOKEN>`, bộ giải mã `control_parse_status_response()` cho đủ 5 loại thiết bị (`ENV_SENSOR`, `WATER_PUMP`, `AERATOR`, `PH_BALANCER`, `AUTO_FEEDER`) và lệnh client `status` (`control.h`, `control.c`, `device_server.c`, `device_client.c`, `test_control.c`).
+15. **Ghi log hoạt động trên mỗi thiết bị (1 điểm)**: Ghi log có dấu thời gian ra file `<device_id>.log` (hoặc `--log-file`) cho toàn bộ sự kiện khởi động, quét UDP, kết nối, xác thực, điều khiển, lập lịch, dừng thiết bị, kèm truy vấn từ xa `GET_LOGS` / `logs [count]` (`device_log.h`, `device_log.c`, `device_server.c`, `device_client.c`, `test_device_log.c`).
 
 Chạy toàn bộ các bộ kiểm thử nhanh trên Ubuntu/Linux:
 
@@ -279,6 +289,7 @@ gcc -Wall -Wextra -std=c11 -pthread device.c discovery.c test_discovery.c -o tes
 gcc -Wall -Wextra -std=c11 -pthread tcp_stream.c device.c auth.c test_auth.c -o test_auth && ./test_auth
 gcc -Wall -Wextra -std=c11 -pthread tcp_stream.c device.c auth.c device_connection.c test_connection.c -o test_connection && ./test_connection
 gcc -Wall -Wextra -std=c11 -pthread tcp_stream.c device.c auth.c control.c test_control.c -o test_control && ./test_control
+gcc -Wall -Wextra -std=c11 device.c device_log.c test_device_log.c -o test_device_log && ./test_device_log
 ```
 
 Sau khi build `device_server` và `device_client` theo các lệnh phía trên, chạy thử

@@ -167,6 +167,20 @@ static int send_and_print_reply(int socket_fd, const void *payload,
                    memcmp(text, "OK|FEED_NOW|", 12U) == 0) {
             printf("Direct feeding simulated successfully: Wf=%.*s kg\n",
                    (int)(reply_length - 12U), text + 12U);
+        } else if (reply_length >= 10U &&
+                   memcmp(text, "OK|STATUS|", 10U) == 0) {
+            struct aquacare_device snapshot;
+
+            if (control_parse_status_response(text, reply_length,
+                                              &snapshot) == 0) {
+                puts("[Authenticated Status]");
+                device_print_info(&snapshot, stdout);
+            } else {
+                fwrite(text, 1U, reply_length, stdout);
+                if (text[reply_length - 1U] != '\n') {
+                    putchar('\n');
+                }
+            }
         } else {
             fwrite(text, 1U, reply_length, stdout);
             if (text[reply_length - 1U] != '\n') {
@@ -491,10 +505,74 @@ static int handle_feed_now_command(const struct device_connection *connection,
     return send_control_request(connection->socket_fd, request, request_len);
 }
 
+static int handle_status_command(const struct device_connection *connection,
+                                 size_t argc)
+{
+    char request[CONTROL_REQUEST_MAX_LEN + 1U];
+    size_t request_len = 0;
+    int rc;
+
+    if (argc != 1U) {
+        puts("Usage: status");
+        return 0;
+    }
+    if (control_build_get_status_request(connection->application_id,
+                                         connection->token,
+                                         request, sizeof(request),
+                                         &request_len) < 0) {
+        puts("Could not build status request.");
+        return 0;
+    }
+    rc = send_control_request(connection->socket_fd, request, request_len);
+    memset(request, 0, sizeof(request));
+    return rc;
+}
+
+static int handle_logs_command(const struct device_connection *connection,
+                               size_t argc, char *const *argv)
+{
+    size_t count = CONTROL_DEFAULT_LOG_COUNT;
+    char request[CONTROL_REQUEST_MAX_LEN + 1U];
+    size_t request_len = 0;
+    int rc;
+
+    if (argc == 2U) {
+        char *end = NULL;
+        unsigned long parsed;
+
+        errno = 0;
+        parsed = strtoul(argv[1], &end, 10);
+        if (errno != 0 || end == argv[1] || *end != '\0' ||
+            parsed == 0UL || parsed > CONTROL_MAX_LOG_COUNT) {
+            printf("Invalid log count (1..%u).\n",
+                   (unsigned int)CONTROL_MAX_LOG_COUNT);
+            return 0;
+        }
+        count = (size_t)parsed;
+    } else if (argc != 1U) {
+        puts("Usage: logs [count]");
+        return 0;
+    }
+
+    if (control_build_get_logs_request(connection->application_id,
+                                       connection->token,
+                                       count,
+                                       request, sizeof(request),
+                                       &request_len) < 0) {
+        puts("Could not build logs request.");
+        return 0;
+    }
+    rc = send_control_request(connection->socket_fd, request, request_len);
+    memset(request, 0, sizeof(request));
+    return rc;
+}
+
 static void print_command_help(void)
 {
     puts("Commands:\n"
-         "  info                                      Show device info\n"
+         "  status                                    Query authenticated device params\n"
+         "  logs [<count>]                            Fetch recent device activity logs\n"
+         "  info                                      Show unauthenticated summary\n"
          "  on | off                                  Turn device ON/OFF\n"
          "  passwd                                    Change device password\n"
          "  set-pump [<V> <T>]                        Set pump flow & hours\n"
@@ -508,12 +586,12 @@ static void print_command_help(void)
 
 static int wait_for_session(struct device_connection *connection)
 {
-    if (send_and_print_reply(connection->socket_fd, "INFO", 4U) < 0) {
+    if (handle_status_command(connection, 1U) < 0) {
         device_connection_close(connection);
         return -1;
     }
 
-    puts("Commands: info | on | off | passwd | set-pump | set-aerator | set-ph | set-feed | feed-now | help | quit");
+    puts("Commands: status | logs | info | on | off | passwd | set-pump | set-aerator | set-ph | set-feed | feed-now | help | quit");
     fputs("> ", stdout);
     fflush(stdout);
 
@@ -569,7 +647,17 @@ static int wait_for_session(struct device_connection *connection)
             }
 
             argc_cmd = split_cmd_tokens(line, tokens, 5U);
-            if (argc_cmd == 1U && strcmp(tokens[0], "info") == 0) {
+            if (strcmp(tokens[0], "status") == 0) {
+                if (handle_status_command(connection, argc_cmd) < 0) {
+                    device_connection_close(connection);
+                    return -1;
+                }
+            } else if (strcmp(tokens[0], "logs") == 0) {
+                if (handle_logs_command(connection, argc_cmd, tokens) < 0) {
+                    device_connection_close(connection);
+                    return -1;
+                }
+            } else if (argc_cmd == 1U && strcmp(tokens[0], "info") == 0) {
                 if (send_and_print_reply(connection->socket_fd, "INFO", 4U) < 0) {
                     device_connection_close(connection);
                     return -1;

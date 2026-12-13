@@ -835,6 +835,149 @@ static int test_direct_device_controls(void)
     return 0;
 }
 
+static int test_status_and_logs_commands(void)
+{
+    struct aquacare_device devices[5];
+    struct auth_session sessions[5] = { { 0 } };
+    struct auth_session unauth = { 0 };
+    char app_id[AUTH_APPLICATION_ID_LENGTH + 1];
+    char req_buf[CONTROL_REQUEST_MAX_LEN + 1];
+    size_t req_len = 0;
+    char reply[CONTROL_RESPONSE_MAX_LEN];
+    size_t reply_len = 0;
+    struct aquacare_device decoded;
+    struct control_request parsed_req;
+
+    if (auth_application_id_generate(app_id) < 0 ||
+        device_init_default(&devices[0], DEVICE_TYPE_ENV_SENSOR,
+                            "SEN-STAT-01", "secretS1!", 9101U) < 0 ||
+        device_init_default(&devices[1], DEVICE_TYPE_WATER_PUMP,
+                            "PMP-STAT-02", "secretP2!", 9102U) < 0 ||
+        device_init_default(&devices[2], DEVICE_TYPE_AERATOR,
+                            "AER-STAT-03", "secretA3!", 9103U) < 0 ||
+        device_init_default(&devices[3], DEVICE_TYPE_PH_BALANCER,
+                            "PHB-STAT-04", "secretH4!", 9104U) < 0 ||
+        device_init_default(&devices[4], DEVICE_TYPE_AUTO_FEEDER,
+                            "FDR-STAT-05", "secretF5!", 9105U) < 0) {
+        fprintf(stderr, "Status test init failed\n");
+        return -1;
+    }
+
+    /* Customize every device so non-default parameters & names with spaces round-trip */
+    if (device_set_name(&devices[0], "Pond 1 Env Sensor") < 0 ||
+        device_set_env_sensor_params(&devices[0], 28.75, 7.35, 8.05) < 0 ||
+        device_set_water_pump_params(&devices[1], 19.25, 3.75) < 0 ||
+        device_set_power(&devices[1], true) < 0 ||
+        device_set_ph_balancer_params(&devices[3], 3.15, 6.85, 7.15) < 0 ||
+        device_set_auto_feeder_schedule(&devices[4],
+                                        (struct device_time_point){ 8U, 15U },
+                                        0.75) < 0 ||
+        device_auto_feeder_feed_now(&devices[4], 0.45) < 0) {
+        fprintf(stderr, "Status test customization failed\n");
+        return -1;
+    }
+
+    for (size_t i = 0; i < 5U; ++i) {
+        if (auth_session_authenticate(&sessions[i], app_id,
+                                      devices[i].password,
+                                      devices[i].password) != 1 ||
+            control_build_get_status_request(app_id, sessions[i].token,
+                                             req_buf, sizeof(req_buf),
+                                             &req_len) < 0 ||
+            !control_is_command(req_buf, req_len) ||
+            control_parse_request(req_buf, req_len, &parsed_req) < 0 ||
+            parsed_req.type != CONTROL_CMD_GET_STATUS ||
+            control_handle_message(&devices[i], &sessions[i], req_buf, req_len,
+                                   reply, sizeof(reply), &reply_len) != 1 ||
+            strstr(reply, devices[i].password) != NULL ||
+            control_parse_status_response(reply, reply_len, &decoded) < 0 ||
+            decoded.type != devices[i].type ||
+            strcmp(decoded.id, devices[i].id) != 0 ||
+            strcmp(decoded.name, devices[i].name) != 0 ||
+            decoded.is_on != devices[i].is_on ||
+            decoded.tcp_port != devices[i].tcp_port ||
+            decoded.discovery_port != devices[i].discovery_port ||
+            device_validate(&decoded) < 0) {
+            fprintf(stderr, "GET_STATUS round-trip failed for type index %zu\n", i);
+            return -1;
+        }
+
+        if (i == 0U &&
+            (!doubles_close(decoded.params.env_sensor.salinity_ppt, 28.75) ||
+             !doubles_close(decoded.params.env_sensor.oxygen_mg_l, 7.35) ||
+             !doubles_close(decoded.params.env_sensor.ph, 8.05))) {
+            fprintf(stderr, "ENV_SENSOR status params mismatch\n");
+            return -1;
+        }
+        if (i == 1U &&
+            (!doubles_close(decoded.params.water_pump.flow_rate_m3_per_h, 19.25) ||
+             !doubles_close(decoded.params.water_pump.duration_hours, 3.75))) {
+            fprintf(stderr, "WATER_PUMP status params mismatch\n");
+            return -1;
+        }
+        if (i == 2U &&
+            (!doubles_close(decoded.params.aerator.speed_rpm, 120.0) ||
+             decoded.params.aerator.schedule_count != 2U)) {
+            fprintf(stderr, "AERATOR status params mismatch\n");
+            return -1;
+        }
+        if (i == 3U &&
+            (!doubles_close(decoded.params.ph_balancer.lime_kg, 3.15) ||
+             !doubles_close(decoded.params.ph_balancer.ph_min, 6.85) ||
+             !doubles_close(decoded.params.ph_balancer.current_ph, 7.15))) {
+            fprintf(stderr, "PH_BALANCER status params mismatch\n");
+            return -1;
+        }
+        if (i == 4U &&
+            (decoded.params.auto_feeder.feed_time_count != 3U ||
+             decoded.params.auto_feeder.manual_feed_count != 1U ||
+             !doubles_close(decoded.params.auto_feeder.last_manual_feed_kg, 0.45))) {
+            fprintf(stderr, "AUTO_FEEDER status params mismatch\n");
+            return -1;
+        }
+    }
+
+    /* Unauthenticated GET_STATUS rejected */
+    if (control_handle_message(&devices[0], &unauth, req_buf, req_len,
+                               reply, sizeof(reply), &reply_len) != 0 ||
+        strcmp(reply, "ERR|UNAUTHENTICATED") != 0) {
+        fprintf(stderr, "Unauthenticated GET_STATUS was not rejected\n");
+        return -1;
+    }
+
+    /* Malformed status responses rejected */
+    if (control_parse_status_response("ERR|UNAUTHENTICATED", 19U, &decoded) == 0 ||
+        control_parse_status_response(
+            "OK|STATUS|WATER_PUMP|PMP-1|ON|9000|9100|Pump|flow_v=-5|duration_t=1",
+            67U, &decoded) == 0) {
+        fprintf(stderr, "Invalid status response was accepted\n");
+        return -1;
+    }
+
+    /* GET_LOGS builder & parser checks */
+    if (control_build_get_logs_request(app_id, sessions[0].token, 0U,
+                                       req_buf, sizeof(req_buf), &req_len) < 0 ||
+        control_parse_request(req_buf, req_len, &parsed_req) < 0 ||
+        parsed_req.type != CONTROL_CMD_GET_LOGS ||
+        parsed_req.log_count != CONTROL_DEFAULT_LOG_COUNT ||
+        control_build_get_logs_request(app_id, sessions[0].token, 25U,
+                                       req_buf, sizeof(req_buf), &req_len) < 0 ||
+        control_parse_request(req_buf, req_len, &parsed_req) < 0 ||
+        parsed_req.log_count != 25U ||
+        control_build_get_logs_request(app_id, sessions[0].token,
+                                       CONTROL_MAX_LOG_COUNT + 1U,
+                                       req_buf, sizeof(req_buf), &req_len) == 0) {
+        fprintf(stderr, "GET_LOGS codec check failed\n");
+        return -1;
+    }
+
+    for (size_t i = 0; i < 5U; ++i) {
+        auth_session_revoke(&sessions[i]);
+    }
+    control_request_clear(&parsed_req);
+    return 0;
+}
+
 int main(void)
 {
     if (test_device_power_and_password_helpers() < 0 ||
@@ -843,7 +986,8 @@ int main(void)
         test_stream_framing_integration() < 0 ||
         test_parameter_setup_commands() < 0 ||
         test_auto_feeder_setup_commands() < 0 ||
-        test_direct_device_controls() < 0) {
+        test_direct_device_controls() < 0 ||
+        test_status_and_logs_commands() < 0) {
         return EXIT_FAILURE;
     }
 

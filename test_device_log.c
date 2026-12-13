@@ -1,0 +1,157 @@
+#define _POSIX_C_SOURCE 200809L
+#include "device_log.h"
+
+#include <errno.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <unistd.h>
+
+static int test_log_write_sanitize_and_reload(void)
+{
+    char log_path[128];
+    struct device_logger logger;
+    char out_buf[DEVICE_LOG_RESPONSE_MAX_LEN];
+    size_t out_len = 0;
+    int result = -1;
+
+    snprintf(log_path, sizeof(log_path), "/tmp/aquacare_test_log_%ld.log",
+             (long)getpid());
+    (void)unlink(log_path);
+
+    if (device_log_open(&logger, "PMP-LOG-01", log_path) < 0) {
+        perror("device_log_open");
+        return -1;
+    }
+
+    if (device_log_write(&logger, "STARTUP",
+                         "listening on tcp=%d udp=%d", 9001, 9100) < 0 ||
+        device_log_write(&logger, "CONTROL",
+                         "injected\nFAKE_LINE\r\tand_tab") < 0 ||
+        logger.count != 2U ||
+        logger.total_logged != 2U) {
+        fprintf(stderr, "Initial log writes failed\n");
+        device_log_close(&logger);
+        goto cleanup;
+    }
+
+    if (device_log_format_recent(&logger, 10U, out_buf, sizeof(out_buf),
+                                 &out_len) < 0 ||
+        strncmp(out_buf, "OK|LOGS|2|2\n", 12U) != 0 ||
+        strstr(out_buf, "[PMP-LOG-01] [STARTUP] listening on tcp=9001 udp=9100\n") == NULL ||
+        strstr(out_buf, "[PMP-LOG-01] [CONTROL] injected FAKE_LINE  and_tab\n") == NULL) {
+        fprintf(stderr, "Formatted log output mismatch:\n%s\n", out_buf);
+        device_log_close(&logger);
+        goto cleanup;
+    }
+
+    device_log_close(&logger);
+
+    /* Reopen existing log file and verify entries are preloaded and appended */
+    if (device_log_open(&logger, "PMP-LOG-01", log_path) < 0 ||
+        logger.count != 2U ||
+        logger.total_logged != 2U ||
+        device_log_write(&logger, "SHUTDOWN", "clean stop") < 0 ||
+        logger.count != 3U ||
+        logger.total_logged != 3U) {
+        fprintf(stderr, "Log reload and append failed\n");
+        device_log_close(&logger);
+        goto cleanup;
+    }
+
+    if (device_log_format_recent(&logger, 1U, out_buf, sizeof(out_buf),
+                                 &out_len) < 0 ||
+        strncmp(out_buf, "OK|LOGS|1|3\n", 12U) != 0 ||
+        strstr(out_buf, "[SHUTDOWN] clean stop\n") == NULL ||
+        strstr(out_buf, "[STARTUP]") != NULL) {
+        fprintf(stderr, "Tail-1 log slice failed:\n%s\n", out_buf);
+        device_log_close(&logger);
+        goto cleanup;
+    }
+
+    device_log_close(&logger);
+    result = 0;
+
+cleanup:
+    (void)unlink(log_path);
+    return result;
+}
+
+static int test_ring_buffer_wrap_and_validation(void)
+{
+    char log_path[128];
+    struct device_logger logger;
+    char out_buf[DEVICE_LOG_RESPONSE_MAX_LEN];
+    char tiny_buf[16];
+    size_t out_len = 0;
+    int result = -1;
+
+    if (device_log_open(NULL, "SEN-01", NULL) == 0 ||
+        device_log_open(&logger, "BAD ID!", "/tmp/bad.log") == 0) {
+        fprintf(stderr, "Invalid device_log_open args accepted\n");
+        return -1;
+    }
+
+    snprintf(log_path, sizeof(log_path), "/tmp/aquacare_ring_log_%ld.log",
+             (long)getpid());
+    (void)unlink(log_path);
+
+    if (device_log_open(&logger, "SEN-RING-01", log_path) < 0) {
+        perror("device_log_open");
+        return -1;
+    }
+
+    if (device_log_write(&logger, "", "bad cat") == 0 ||
+        device_log_write(&logger, "BAD CAT", "bad cat") == 0) {
+        fprintf(stderr, "Invalid category accepted\n");
+        device_log_close(&logger);
+        goto cleanup;
+    }
+
+    for (size_t i = 1U; i <= 40U; ++i) {
+        if (device_log_write(&logger, "EVENT", "seq=%zu", i) < 0) {
+            fprintf(stderr, "Ring write failed at %zu\n", i);
+            device_log_close(&logger);
+            goto cleanup;
+        }
+    }
+
+    if (logger.count != DEVICE_LOG_RING_CAPACITY ||
+        logger.total_logged != 40U ||
+        device_log_format_recent(&logger, 0U, out_buf, sizeof(out_buf),
+                                 &out_len) < 0 ||
+        strncmp(out_buf, "OK|LOGS|32|40\n", 14U) != 0 ||
+        strstr(out_buf, "seq=8\n") != NULL ||
+        strstr(out_buf, "seq=9\n") == NULL ||
+        strstr(out_buf, "seq=40\n") == NULL) {
+        fprintf(stderr, "Ring buffer wrap output mismatch\n");
+        device_log_close(&logger);
+        goto cleanup;
+    }
+
+    if (device_log_format_recent(&logger, 5U, tiny_buf, sizeof(tiny_buf),
+                                 &out_len) == 0 ||
+        errno != ENOSPC) {
+        fprintf(stderr, "Small buffer did not fail with ENOSPC\n");
+        device_log_close(&logger);
+        goto cleanup;
+    }
+
+    device_log_close(&logger);
+    result = 0;
+
+cleanup:
+    (void)unlink(log_path);
+    return result;
+}
+
+int main(void)
+{
+    if (test_log_write_sanitize_and_reload() < 0 ||
+        test_ring_buffer_wrap_and_validation() < 0) {
+        return EXIT_FAILURE;
+    }
+
+    puts("All device activity log tests passed.");
+    return EXIT_SUCCESS;
+}

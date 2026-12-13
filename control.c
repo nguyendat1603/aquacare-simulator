@@ -4,6 +4,7 @@
 #include <ctype.h>
 #include <errno.h>
 #include <math.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -71,6 +72,50 @@ static int parse_strict_double(const char *text, double *out_value)
     return 0;
 }
 
+static int parse_strict_u64(const char *text, uint64_t *out_value)
+{
+    char *end = NULL;
+    unsigned long long value;
+
+    if (text == NULL || text[0] == '\0' || out_value == NULL) {
+        return -1;
+    }
+    for (size_t i = 0; text[i] != '\0'; ++i) {
+        if (!isdigit((unsigned char)text[i])) {
+            return -1;
+        }
+    }
+    errno = 0;
+    value = strtoull(text, &end, 10);
+    if (errno != 0 || end == text || *end != '\0') {
+        return -1;
+    }
+    *out_value = (uint64_t)value;
+    return 0;
+}
+
+static int parse_strict_port(const char *text, uint16_t *out_port)
+{
+    uint64_t value = 0;
+
+    if (parse_strict_u64(text, &value) < 0 || value == 0U || value > 65535U) {
+        return -1;
+    }
+    *out_port = (uint16_t)value;
+    return 0;
+}
+
+static int parse_key_double(const char *field, const char *prefix,
+                            double *out_value)
+{
+    size_t prefix_len = strlen(prefix);
+
+    if (strncmp(field, prefix, prefix_len) != 0) {
+        return -1;
+    }
+    return parse_strict_double(field + prefix_len, out_value);
+}
+
 static int is_open_low_range(double value, double min_exclusive,
                               double max_inclusive)
 {
@@ -116,6 +161,76 @@ static int format_schedule_list(const struct device_time_window *windows,
     return 0;
 }
 
+static int format_feeder_schedule_list(const struct auto_feeder_params *feeder,
+                                       char *buffer,
+                                       size_t buffer_size)
+{
+    size_t offset = 0;
+
+    if (feeder == NULL || feeder->feed_time_count == 0U ||
+        feeder->feed_time_count > DEVICE_MAX_FEED_TIMES ||
+        buffer == NULL || buffer_size == 0U) {
+        return -1;
+    }
+
+    for (size_t i = 0; i < feeder->feed_time_count; ++i) {
+        int written = snprintf(buffer + offset, buffer_size - offset,
+                               "%s%02u:%02u@%.6g",
+                               i > 0U ? "," : "",
+                               (unsigned int)feeder->feed_times[i].hour,
+                               (unsigned int)feeder->feed_times[i].minute,
+                               feeder->feed_amounts_kg[i]);
+        if (written < 0 || (size_t)written >= buffer_size - offset) {
+            return -1;
+        }
+        offset += (size_t)written;
+    }
+    return 0;
+}
+
+static int parse_feeder_schedule_list(const char *text,
+                                      struct auto_feeder_params *feeder)
+{
+    size_t count = 0;
+    const char *cursor = text;
+
+    if (text == NULL || text[0] == '\0' || feeder == NULL) {
+        return -1;
+    }
+
+    for (;;) {
+        const char *comma = strchr(cursor, ',');
+        size_t len = (comma != NULL) ? (size_t)(comma - cursor) : strlen(cursor);
+        char item[64];
+        char *at_sep;
+
+        if (len < 7U || len >= sizeof(item) || count >= DEVICE_MAX_FEED_TIMES) {
+            return -1;
+        }
+        memcpy(item, cursor, len);
+        item[len] = '\0';
+
+        at_sep = strchr(item, '@');
+        if (at_sep == NULL) {
+            return -1;
+        }
+        *at_sep = '\0';
+        if (device_parse_time_point(item, &feeder->feed_times[count]) < 0 ||
+            parse_strict_double(at_sep + 1, &feeder->feed_amounts_kg[count]) < 0 ||
+            !is_open_low_range(feeder->feed_amounts_kg[count], 0.0, 1000.0)) {
+            return -1;
+        }
+        ++count;
+        if (comma == NULL) {
+            break;
+        }
+        cursor = comma + 1;
+    }
+
+    feeder->feed_time_count = count;
+    return 0;
+}
+
 static int write_response_text(char *response, size_t response_size,
                                size_t *out_length, const char *text)
 {
@@ -146,34 +261,34 @@ static int finalize_request_buffer(int written, size_t buffer_size,
     return 0;
 }
 
-static int split_space_tokens(char *text, char **tokens, size_t max_tokens,
-                              size_t *out_count)
+static int split_delimited_tokens(char *text, char delimiter, char **tokens,
+                                  size_t max_tokens, size_t *out_count)
 {
     size_t count = 0;
     char *cursor = text;
 
-    if (text == NULL || text[0] == '\0' || text[0] == ' ') {
+    if (text == NULL || text[0] == '\0' || text[0] == delimiter) {
         return -1;
     }
     for (;;) {
-        char *space = strchr(cursor, ' ');
+        char *sep = strchr(cursor, delimiter);
 
         if (count >= max_tokens) {
             return -1;
         }
-        if (space == NULL) {
+        if (sep == NULL) {
             if (cursor[0] == '\0') {
                 return -1;
             }
             tokens[count++] = cursor;
             break;
         }
-        if (space == cursor) {
+        if (sep == cursor) {
             return -1;
         }
-        *space = '\0';
+        *sep = '\0';
         tokens[count++] = cursor;
-        cursor = space + 1;
+        cursor = sep + 1;
     }
 
     *out_count = count;
@@ -367,6 +482,286 @@ int control_build_feed_now_request(const char *application_id,
     return finalize_request_buffer(written, buffer_size, out_length);
 }
 
+int control_build_get_status_request(const char *application_id,
+                                     const char *token,
+                                     char *buffer,
+                                     size_t buffer_size,
+                                     size_t *out_length)
+{
+    int written;
+
+    if (!is_hex_string_len(application_id, AUTH_APPLICATION_ID_LENGTH) ||
+        !auth_token_is_valid(token) ||
+        buffer == NULL || buffer_size == 0U) {
+        errno = EINVAL;
+        return -1;
+    }
+
+    written = snprintf(buffer, buffer_size, "GET_STATUS %s %s",
+                       application_id, token);
+    return finalize_request_buffer(written, buffer_size, out_length);
+}
+
+int control_build_get_logs_request(const char *application_id,
+                                   const char *token,
+                                   size_t max_entries,
+                                   char *buffer,
+                                   size_t buffer_size,
+                                   size_t *out_length)
+{
+    size_t count = (max_entries == 0U) ? CONTROL_DEFAULT_LOG_COUNT : max_entries;
+    int written;
+
+    if (!is_hex_string_len(application_id, AUTH_APPLICATION_ID_LENGTH) ||
+        !auth_token_is_valid(token) ||
+        count > CONTROL_MAX_LOG_COUNT ||
+        buffer == NULL || buffer_size == 0U) {
+        errno = EINVAL;
+        return -1;
+    }
+
+    written = snprintf(buffer, buffer_size, "GET_LOGS %s %s %zu",
+                       application_id, token, count);
+    return finalize_request_buffer(written, buffer_size, out_length);
+}
+
+static int format_device_status_response(const struct aquacare_device *device,
+                                         char *response,
+                                         size_t response_size,
+                                         size_t *out_length)
+{
+    char reply[CONTROL_RESPONSE_MAX_LEN];
+    int prefix_len;
+    int suffix_len = -1;
+
+    if (device == NULL || device_validate(device) < 0) {
+        errno = EINVAL;
+        return -1;
+    }
+
+    prefix_len = snprintf(reply, sizeof(reply),
+                          "OK|STATUS|%s|%s|%s|%u|%u|%s|",
+                          device_type_to_string(device->type),
+                          device->id,
+                          device->is_on ? "ON" : "OFF",
+                          (unsigned int)device->tcp_port,
+                          (unsigned int)device->discovery_port,
+                          device->name);
+    if (prefix_len < 0 || (size_t)prefix_len >= sizeof(reply)) {
+        errno = ENOSPC;
+        return -1;
+    }
+
+    switch (device->type) {
+    case DEVICE_TYPE_ENV_SENSOR:
+        suffix_len = snprintf(reply + prefix_len,
+                              sizeof(reply) - (size_t)prefix_len,
+                              "salinity=%.6g|oxygen=%.6g|ph=%.6g",
+                              device->params.env_sensor.salinity_ppt,
+                              device->params.env_sensor.oxygen_mg_l,
+                              device->params.env_sensor.ph);
+        break;
+
+    case DEVICE_TYPE_WATER_PUMP:
+        suffix_len = snprintf(reply + prefix_len,
+                              sizeof(reply) - (size_t)prefix_len,
+                              "flow_v=%.6g|duration_t=%.6g",
+                              device->params.water_pump.flow_rate_m3_per_h,
+                              device->params.water_pump.duration_hours);
+        break;
+
+    case DEVICE_TYPE_AERATOR: {
+        char schedules_str[128];
+
+        if (format_schedule_list(device->params.aerator.schedules,
+                                 device->params.aerator.schedule_count,
+                                 schedules_str, sizeof(schedules_str)) < 0) {
+            errno = ENOSPC;
+            return -1;
+        }
+        suffix_len = snprintf(reply + prefix_len,
+                              sizeof(reply) - (size_t)prefix_len,
+                              "speed_c=%.6g|schedules=%s",
+                              device->params.aerator.speed_rpm,
+                              schedules_str);
+        break;
+    }
+
+    case DEVICE_TYPE_PH_BALANCER:
+        suffix_len = snprintf(reply + prefix_len,
+                              sizeof(reply) - (size_t)prefix_len,
+                              "lime_wca=%.6g|ph_min=%.6g|current_ph=%.6g",
+                              device->params.ph_balancer.lime_kg,
+                              device->params.ph_balancer.ph_min,
+                              device->params.ph_balancer.current_ph);
+        break;
+
+    case DEVICE_TYPE_AUTO_FEEDER: {
+        char schedules_str[256];
+
+        if (format_feeder_schedule_list(&device->params.auto_feeder,
+                                        schedules_str,
+                                        sizeof(schedules_str)) < 0) {
+            errno = ENOSPC;
+            return -1;
+        }
+        suffix_len = snprintf(
+            reply + prefix_len,
+            sizeof(reply) - (size_t)prefix_len,
+            "feed_wf=%.6g|schedules=%s|manual_count=%llu|last_manual_wf=%.6g",
+            device->params.auto_feeder.feed_kg,
+            schedules_str,
+            (unsigned long long)device->params.auto_feeder.manual_feed_count,
+            device->params.auto_feeder.last_manual_feed_kg);
+        break;
+    }
+
+    default:
+        errno = EINVAL;
+        return -1;
+    }
+
+    if (suffix_len < 0 ||
+        (size_t)suffix_len >= sizeof(reply) - (size_t)prefix_len) {
+        errno = ENOSPC;
+        return -1;
+    }
+    return write_response_text(response, response_size, out_length, reply);
+}
+
+int control_parse_status_response(const char *response,
+                                  size_t length,
+                                  struct aquacare_device *out_device)
+{
+    char copy[CONTROL_RESPONSE_MAX_LEN + 1U];
+    char *fields[14];
+    size_t field_count = 0;
+    struct aquacare_device dev;
+
+    if (response == NULL || out_device == NULL ||
+        length == 0U || length > CONTROL_RESPONSE_MAX_LEN ||
+        memchr(response, '\0', length) != NULL ||
+        memchr(response, '\r', length) != NULL ||
+        memchr(response, '\n', length) != NULL) {
+        errno = EINVAL;
+        return -1;
+    }
+
+    memcpy(copy, response, length);
+    copy[length] = '\0';
+    if (split_delimited_tokens(copy, '|', fields, 14U, &field_count) < 0 ||
+        field_count < 10U ||
+        strcmp(fields[0], "OK") != 0 ||
+        strcmp(fields[1], "STATUS") != 0) {
+        errno = EINVAL;
+        return -1;
+    }
+
+    memset(&dev, 0, sizeof(dev));
+    if (device_type_from_string(fields[2], &dev.type) < 0 ||
+        !device_id_is_valid(fields[3]) ||
+        parse_strict_port(fields[5], &dev.tcp_port) < 0 ||
+        parse_strict_port(fields[6], &dev.discovery_port) < 0 ||
+        !device_name_is_valid(fields[7])) {
+        errno = EINVAL;
+        return -1;
+    }
+    if (strcmp(fields[4], "ON") == 0) {
+        dev.is_on = true;
+    } else if (strcmp(fields[4], "OFF") == 0) {
+        dev.is_on = false;
+    } else {
+        errno = EINVAL;
+        return -1;
+    }
+
+    memcpy(dev.id, fields[3], strlen(fields[3]) + 1U);
+    memcpy(dev.name, fields[7], strlen(fields[7]) + 1U);
+    memcpy(dev.password, "REDACTED", 9U);
+
+    switch (dev.type) {
+    case DEVICE_TYPE_ENV_SENSOR:
+        if (field_count != 11U ||
+            parse_key_double(fields[8], "salinity=",
+                             &dev.params.env_sensor.salinity_ppt) < 0 ||
+            parse_key_double(fields[9], "oxygen=",
+                             &dev.params.env_sensor.oxygen_mg_l) < 0 ||
+            parse_key_double(fields[10], "ph=",
+                             &dev.params.env_sensor.ph) < 0) {
+            errno = EINVAL;
+            return -1;
+        }
+        break;
+
+    case DEVICE_TYPE_WATER_PUMP:
+        if (field_count != 10U ||
+            parse_key_double(fields[8], "flow_v=",
+                             &dev.params.water_pump.flow_rate_m3_per_h) < 0 ||
+            parse_key_double(fields[9], "duration_t=",
+                             &dev.params.water_pump.duration_hours) < 0) {
+            errno = EINVAL;
+            return -1;
+        }
+        break;
+
+    case DEVICE_TYPE_AERATOR:
+        if (field_count != 10U ||
+            parse_key_double(fields[8], "speed_c=",
+                             &dev.params.aerator.speed_rpm) < 0 ||
+            strncmp(fields[9], "schedules=", 10U) != 0 ||
+            device_parse_time_window_list(fields[9] + 10U,
+                                          dev.params.aerator.schedules,
+                                          DEVICE_MAX_SCHEDULES,
+                                          &dev.params.aerator.schedule_count) < 0) {
+            errno = EINVAL;
+            return -1;
+        }
+        break;
+
+    case DEVICE_TYPE_PH_BALANCER:
+        if (field_count != 11U ||
+            parse_key_double(fields[8], "lime_wca=",
+                             &dev.params.ph_balancer.lime_kg) < 0 ||
+            parse_key_double(fields[9], "ph_min=",
+                             &dev.params.ph_balancer.ph_min) < 0 ||
+            parse_key_double(fields[10], "current_ph=",
+                             &dev.params.ph_balancer.current_ph) < 0) {
+            errno = EINVAL;
+            return -1;
+        }
+        break;
+
+    case DEVICE_TYPE_AUTO_FEEDER:
+        if (field_count != 12U ||
+            parse_key_double(fields[8], "feed_wf=",
+                             &dev.params.auto_feeder.feed_kg) < 0 ||
+            strncmp(fields[9], "schedules=", 10U) != 0 ||
+            parse_feeder_schedule_list(fields[9] + 10U,
+                                       &dev.params.auto_feeder) < 0 ||
+            strncmp(fields[10], "manual_count=", 13U) != 0 ||
+            parse_strict_u64(fields[10] + 13U,
+                             &dev.params.auto_feeder.manual_feed_count) < 0 ||
+            parse_key_double(fields[11], "last_manual_wf=",
+                             &dev.params.auto_feeder.last_manual_feed_kg) < 0) {
+            errno = EINVAL;
+            return -1;
+        }
+        break;
+
+    default:
+        errno = EINVAL;
+        return -1;
+    }
+
+    if (device_validate(&dev) < 0) {
+        errno = EINVAL;
+        return -1;
+    }
+
+    *out_device = dev;
+    return 0;
+}
+
 int control_is_command(const void *message, size_t length)
 {
     static const char *const commands[] = {
@@ -376,7 +771,9 @@ int control_is_command(const void *message, size_t length)
         "SET_AERATOR",
         "SET_PH",
         "SET_FEED",
-        "FEED_NOW"
+        "FEED_NOW",
+        "GET_STATUS",
+        "GET_LOGS"
     };
     const unsigned char *bytes = message;
 
@@ -418,7 +815,7 @@ int control_parse_request(const void *message,
     memcpy(copy, message, length);
     copy[length] = '\0';
 
-    if (split_space_tokens(copy, tokens, 7U, &token_count) < 0 ||
+    if (split_delimited_tokens(copy, ' ', tokens, 7U, &token_count) < 0 ||
         token_count < 3U) {
         errno = EINVAL;
         goto cleanup;
@@ -509,6 +906,29 @@ int control_parse_request(const void *message,
             goto cleanup;
         }
         out_req->type = CONTROL_CMD_FEED_NOW;
+        result = 0;
+    } else if (strcmp(tokens[0], "GET_STATUS") == 0) {
+        if (token_count != 3U) {
+            errno = EINVAL;
+            goto cleanup;
+        }
+        out_req->type = CONTROL_CMD_GET_STATUS;
+        result = 0;
+    } else if (strcmp(tokens[0], "GET_LOGS") == 0) {
+        uint64_t count_val = CONTROL_DEFAULT_LOG_COUNT;
+
+        if (token_count != 3U && token_count != 4U) {
+            errno = EINVAL;
+            goto cleanup;
+        }
+        if (token_count == 4U &&
+            (parse_strict_u64(tokens[3], &count_val) < 0 ||
+             count_val == 0U || count_val > CONTROL_MAX_LOG_COUNT)) {
+            errno = EINVAL;
+            goto cleanup;
+        }
+        out_req->type = CONTROL_CMD_GET_LOGS;
+        out_req->log_count = (size_t)count_val;
         result = 0;
     } else {
         errno = EINVAL;
@@ -709,6 +1129,17 @@ int control_execute_request(struct aquacare_device *device,
         }
         return 1;
     }
+
+    case CONTROL_CMD_GET_STATUS:
+        if (format_device_status_response(device, response, response_size,
+                                          out_length) < 0) {
+            return -1;
+        }
+        return 1;
+
+    case CONTROL_CMD_GET_LOGS:
+        return write_response_text(response, response_size, out_length,
+                                   "ERR|LOGS_UNAVAILABLE");
 
     default:
         return write_response_text(response, response_size, out_length,

@@ -2,6 +2,7 @@
 #include "auth.h"
 #include "control.h"
 #include "device.h"
+#include "device_log.h"
 #include "discovery.h"
 #include "tcp_stream.h"
 
@@ -47,6 +48,7 @@ struct cli_overrides {
     const char *custom_id;
     const char *custom_name;
     const char *custom_password;
+    const char *log_file;
 
     int has_salinity;
     double salinity_ppt;
@@ -183,6 +185,7 @@ static void print_usage(const char *program_name)
             "  --id <custom_id>                Custom device ID\n"
             "  --name <custom_name>            Custom device name\n"
             "  --password <password>           Set this device's password\n"
+            "  --log-file <path>               Activity log file (default: <id>.log)\n"
             "  --salinity <ppt>                ENV_SENSOR initial salinity\n"
             "  --oxygen <mg/L>                 ENV_SENSOR initial oxygen\n"
             "  --ph <value>                    ENV_SENSOR initial pH\n"
@@ -257,6 +260,11 @@ static int parse_cli(int argc, char **argv, struct cli_overrides *opts)
         } else if (strcmp(flag, "--password") == 0) {
             opts->custom_password = require_arg_value(argc, argv, &i, flag);
             if (opts->custom_password == NULL) {
+                return -1;
+            }
+        } else if (strcmp(flag, "--log-file") == 0) {
+            opts->log_file = require_arg_value(argc, argv, &i, flag);
+            if (opts->log_file == NULL) {
                 return -1;
             }
         } else if (strcmp(flag, "--salinity") == 0) {
@@ -441,7 +449,8 @@ static int apply_cli_overrides(struct aquacare_device *device,
     return 0;
 }
 
-static void clear_client(struct client_state *client, int socket_fd)
+static void clear_client(struct client_state *client, int socket_fd,
+                         struct device_logger *logger)
 {
     struct queued_frame *frame = client->output_head;
 
@@ -457,6 +466,8 @@ static void clear_client(struct client_state *client, int socket_fd)
     close(socket_fd);
     printf("TCP client disconnected (socket %d)\n", socket_fd);
     fflush(stdout);
+    (void)device_log_write(logger, "DISCONNECT",
+                           "TCP client disconnected (socket %d)", socket_fd);
 }
 
 static int queue_reply(struct client_state *client, const void *data,
@@ -493,12 +504,14 @@ static int queue_reply(struct client_state *client, const void *data,
 
 static int handle_tcp_command(struct client_state *client,
                               struct aquacare_device *device,
+                              struct device_logger *logger,
                               const void *message,
                               uint32_t length)
 {
     static const char pong[] = "PONG";
     static const char auth_fail[] = "AUTH_FAIL";
     static const char unauthenticated[] = "ERR|UNAUTHENTICATED";
+    static const char invalid_arg[] = "ERR|INVALID_ARGUMENT";
     static const char unsupported[] = "ERR|UNSUPPORTED_COMMAND";
     char application_id[AUTH_APPLICATION_ID_LENGTH + 1];
     char password[DEVICE_PASSWORD_MAX_LEN];
@@ -511,23 +524,34 @@ static int handle_tcp_command(struct client_state *client,
         auth_session_revoke(&client->auth);
         memset(client->device_id, 0, sizeof(client->device_id));
         if (auth_parse_request(message, length, application_id, password) < 0) {
+            (void)device_log_write(logger, "AUTH",
+                                   "invalid auth request on socket %d",
+                                   client->socket_fd);
             return queue_reply(client, auth_fail,
                                (uint32_t)(sizeof(auth_fail) - 1U));
         }
         authenticated = auth_session_authenticate(
             &client->auth, application_id, password, device->password);
         memset(password, 0, sizeof(password));
-        memset(application_id, 0, sizeof(application_id));
         if (authenticated < 0) {
+            memset(application_id, 0, sizeof(application_id));
             perror("auth_session_authenticate");
             return -1;
         }
         if (authenticated == 0) {
+            (void)device_log_write(logger, "AUTH",
+                                   "authentication failed for app %s on socket %d",
+                                   application_id, client->socket_fd);
+            memset(application_id, 0, sizeof(application_id));
             return queue_reply(client, auth_fail,
                                (uint32_t)(sizeof(auth_fail) - 1U));
         }
+        memset(application_id, 0, sizeof(application_id));
 
         memcpy(client->device_id, device->id, sizeof(client->device_id));
+        (void)device_log_write(logger, "AUTH",
+                               "authenticated app %s on socket %d",
+                               client->auth.application_id, client->socket_fd);
         memcpy(response, "AUTH_OK ", 8U);
         memcpy(response + 8U, client->auth.token, AUTH_TOKEN_LENGTH);
         return queue_reply(client, response, (uint32_t)sizeof(response));
@@ -548,11 +572,40 @@ static int handle_tcp_command(struct client_state *client,
     if (control_is_command(message, length)) {
         char control_reply[CONTROL_RESPONSE_MAX_LEN];
         size_t control_reply_len = 0;
-        int handled = control_handle_message(device, &client->auth,
-                                             message, length,
-                                             control_reply,
-                                             sizeof(control_reply),
-                                             &control_reply_len);
+        int handled;
+
+        if (length >= 8U && memcmp(message, "GET_LOGS", 8U) == 0 &&
+            (length == 8U || ((const unsigned char *)message)[8] == ' ')) {
+            struct control_request log_req;
+            char log_reply[DEVICE_LOG_RESPONSE_MAX_LEN];
+            size_t log_reply_len = 0;
+
+            if (control_parse_request(message, length, &log_req) < 0) {
+                control_request_clear(&log_req);
+                return queue_reply(client, invalid_arg,
+                                   (uint32_t)(sizeof(invalid_arg) - 1U));
+            }
+            if (!auth_session_validate(&client->auth, log_req.application_id,
+                                       log_req.token)) {
+                control_request_clear(&log_req);
+                return queue_reply(client, unauthenticated,
+                                   (uint32_t)(sizeof(unauthenticated) - 1U));
+            }
+            if (device_log_format_recent(logger, log_req.log_count, log_reply,
+                                         sizeof(log_reply),
+                                         &log_reply_len) < 0) {
+                control_request_clear(&log_req);
+                return -1;
+            }
+            control_request_clear(&log_req);
+            return queue_reply(client, log_reply, (uint32_t)log_reply_len);
+        }
+
+        handled = control_handle_message(device, &client->auth,
+                                         message, length,
+                                         control_reply,
+                                         sizeof(control_reply),
+                                         &control_reply_len);
         if (handled < 0) {
             return -1;
         }
@@ -560,6 +613,9 @@ static int handle_tcp_command(struct client_state *client,
             if (strcmp(control_reply, "OK|PASSWORD_CHANGED") == 0) {
                 printf("Control: device %s password changed by %s\n",
                        device->id, client->auth.application_id);
+                (void)device_log_write(logger, "CONTROL",
+                                       "password changed by app %s",
+                                       client->auth.application_id);
             } else if (strncmp(control_reply, "OK|POWER|", 9U) == 0) {
                 if (device->type == DEVICE_TYPE_WATER_PUMP) {
                     if (device->is_on) {
@@ -569,9 +625,19 @@ static int handle_tcp_command(struct client_state *client,
                                device->params.water_pump.flow_rate_m3_per_h,
                                device->params.water_pump.duration_hours,
                                client->auth.application_id);
+                        (void)device_log_write(
+                            logger, "CONTROL",
+                            "direct water pump started V=%.2f m3/h T=%.2f h by app %s",
+                            device->params.water_pump.flow_rate_m3_per_h,
+                            device->params.water_pump.duration_hours,
+                            client->auth.application_id);
                     } else {
                         printf("Direct operation: water pump %s stopped by %s\n",
                                device->id, client->auth.application_id);
+                        (void)device_log_write(
+                            logger, "CONTROL",
+                            "direct water pump stopped by app %s",
+                            client->auth.application_id);
                     }
                 } else if (device->type == DEVICE_TYPE_AERATOR) {
                     if (device->is_on) {
@@ -579,14 +645,28 @@ static int handle_tcp_command(struct client_state *client,
                                "(C=%.2f rpm) by %s\n",
                                device->id, device->params.aerator.speed_rpm,
                                client->auth.application_id);
+                        (void)device_log_write(
+                            logger, "CONTROL",
+                            "direct aerator started C=%.2f rpm by app %s",
+                            device->params.aerator.speed_rpm,
+                            client->auth.application_id);
                     } else {
                         printf("Direct operation: aerator %s stopped by %s\n",
                                device->id, client->auth.application_id);
+                        (void)device_log_write(
+                            logger, "CONTROL",
+                            "direct aerator stopped by app %s",
+                            client->auth.application_id);
                     }
                 } else {
                     printf("Control: device %s state changed (%s) by %s\n",
                            device->id, device->is_on ? "ON" : "OFF",
                            client->auth.application_id);
+                    (void)device_log_write(
+                        logger, "CONTROL",
+                        "power state changed to %s by app %s",
+                        device->is_on ? "ON" : "OFF",
+                        client->auth.application_id);
                 }
             } else if (strncmp(control_reply, "OK|PUMP|", 8U) == 0) {
                 printf("Control: device %s pump params updated "
@@ -595,6 +675,12 @@ static int handle_tcp_command(struct client_state *client,
                        device->params.water_pump.flow_rate_m3_per_h,
                        device->params.water_pump.duration_hours,
                        client->auth.application_id);
+                (void)device_log_write(
+                    logger, "CONTROL",
+                    "pump params updated V=%.2f m3/h T=%.2f h by app %s",
+                    device->params.water_pump.flow_rate_m3_per_h,
+                    device->params.water_pump.duration_hours,
+                    client->auth.application_id);
             } else if (strncmp(control_reply, "OK|AERATOR|", 11U) == 0) {
                 printf("Control: device %s aerator params updated "
                        "(C=%.2f rpm, %zu schedule(s)) by %s\n",
@@ -602,6 +688,12 @@ static int handle_tcp_command(struct client_state *client,
                        device->params.aerator.speed_rpm,
                        device->params.aerator.schedule_count,
                        client->auth.application_id);
+                (void)device_log_write(
+                    logger, "CONTROL",
+                    "aerator params updated C=%.2f rpm schedules=%zu by app %s",
+                    device->params.aerator.speed_rpm,
+                    device->params.aerator.schedule_count,
+                    client->auth.application_id);
             } else if (strncmp(control_reply, "OK|PH_BALANCER|", 15U) == 0) {
                 printf("Control: device %s pH balancer params updated "
                        "(Wca=%.2f kg, pHmin=%.2f) by %s\n",
@@ -609,11 +701,23 @@ static int handle_tcp_command(struct client_state *client,
                        device->params.ph_balancer.lime_kg,
                        device->params.ph_balancer.ph_min,
                        client->auth.application_id);
+                (void)device_log_write(
+                    logger, "CONTROL",
+                    "pH balancer params updated Wca=%.2f kg pHmin=%.2f current_pH=%.2f by app %s",
+                    device->params.ph_balancer.lime_kg,
+                    device->params.ph_balancer.ph_min,
+                    device->params.ph_balancer.current_ph,
+                    client->auth.application_id);
             } else if (strncmp(control_reply, "OK|FEED|", 8U) == 0) {
                 printf("Control: device %s feeding schedule updated "
                        "(%s) by %s\n",
                        device->id, control_reply + 8U,
                        client->auth.application_id);
+                (void)device_log_write(
+                    logger, "CONTROL",
+                    "feeding schedule updated (%s) by app %s",
+                    control_reply + 8U,
+                    client->auth.application_id);
             } else if (strncmp(control_reply, "OK|FEED_NOW|", 12U) == 0) {
                 printf("Direct operation: auto feeder %s dispensed Wf=%s kg "
                        "(manual feeds=%llu) by %s\n",
@@ -621,6 +725,20 @@ static int handle_tcp_command(struct client_state *client,
                        (unsigned long long)
                            device->params.auto_feeder.manual_feed_count,
                        client->auth.application_id);
+                (void)device_log_write(
+                    logger, "CONTROL",
+                    "direct feed Wf=%s kg (manual_feeds=%llu) by app %s",
+                    control_reply + 12U,
+                    (unsigned long long)
+                        device->params.auto_feeder.manual_feed_count,
+                    client->auth.application_id);
+            } else if (strncmp(control_reply, "OK|STATUS|", 10U) == 0) {
+                printf("Control: device %s status queried by %s\n",
+                       device->id, client->auth.application_id);
+                (void)device_log_write(
+                    logger, "STATUS",
+                    "device status queried by app %s",
+                    client->auth.application_id);
             }
             fflush(stdout);
         }
@@ -631,7 +749,8 @@ static int handle_tcp_command(struct client_state *client,
 }
 
 static int read_client(int socket_fd, struct client_state *client,
-                       struct aquacare_device *device)
+                       struct aquacare_device *device,
+                       struct device_logger *logger)
 {
     unsigned char buffer[4096];
     ssize_t received = recv(socket_fd, buffer, sizeof(buffer), 0);
@@ -669,7 +788,8 @@ static int read_client(int socket_fd, struct client_state *client,
         }
         offset += consumed;
         if (result == 1) {
-            int ok = handle_tcp_command(client, device, message, message_length);
+            int ok = handle_tcp_command(client, device, logger,
+                                        message, message_length);
             if (message_length > 0U) {
                 memset(message, 0, message_length);
             }
@@ -721,7 +841,8 @@ static int write_client(int socket_fd, struct client_state *client)
     return 1;
 }
 
-static void accept_clients(int listener, struct client_state *clients)
+static void accept_clients(int listener, struct client_state *clients,
+                           struct device_logger *logger)
 {
     for (;;) {
         struct sockaddr_in address;
@@ -754,12 +875,15 @@ static void accept_clients(int listener, struct client_state *clients)
         clients[socket_fd].socket_fd = socket_fd;
         printf("TCP client connected (socket %d)\n", socket_fd);
         fflush(stdout);
+        (void)device_log_write(logger, "CONNECT",
+                               "TCP client connected (socket %d)", socket_fd);
     }
 }
 
 static int simulate_scheduled_feeding(
     const struct aquacare_device *device,
-    int last_fed_day[DEVICE_MAX_FEED_TIMES])
+    int last_fed_day[DEVICE_MAX_FEED_TIMES],
+    struct device_logger *logger)
 {
     time_t current_time;
     struct tm local_time;
@@ -801,6 +925,11 @@ static int simulate_scheduled_feeding(
                (unsigned int)now.minute,
                device->params.auto_feeder.feed_amounts_kg[schedule_index]);
         fflush(stdout);
+        (void)device_log_write(
+            logger, "SCHEDULE",
+            "scheduled auto feeding triggered at %02u:%02u Wf=%.2f kg",
+            (unsigned int)now.hour, (unsigned int)now.minute,
+            device->params.auto_feeder.feed_amounts_kg[schedule_index]);
     }
     return 0;
 }
@@ -847,6 +976,7 @@ int main(int argc, char **argv)
 {
     struct cli_overrides opts;
     struct aquacare_device device;
+    struct device_logger logger;
     struct client_state clients[FD_SETSIZE] = { 0 };
     int last_fed_day[DEVICE_MAX_FEED_TIMES] = { 0 };
     struct sigaction action;
@@ -862,6 +992,10 @@ int main(int argc, char **argv)
     if (cli_status < 0 || apply_cli_overrides(&device, &opts) < 0) {
         return EXIT_FAILURE;
     }
+    if (device_log_open(&logger, device.id, opts.log_file) < 0) {
+        perror("device_log_open");
+        return EXIT_FAILURE;
+    }
 
     memset(&action, 0, sizeof(action));
     action.sa_handler = handle_stop_signal;
@@ -869,15 +1003,18 @@ int main(int argc, char **argv)
     if (sigaction(SIGINT, &action, NULL) < 0 ||
         sigaction(SIGTERM, &action, NULL) < 0) {
         perror("sigaction");
+        device_log_close(&logger);
         return EXIT_FAILURE;
     }
     if (signal(SIGPIPE, SIG_IGN) == SIG_ERR) {
         perror("signal");
+        device_log_close(&logger);
         return EXIT_FAILURE;
     }
 
     tcp_listener = open_tcp_listener(device.tcp_port);
     if (tcp_listener < 0) {
+        device_log_close(&logger);
         return EXIT_FAILURE;
     }
     udp_discovery_fd = discovery_listener_open(device.discovery_port);
@@ -887,14 +1024,23 @@ int main(int argc, char **argv)
             close(udp_discovery_fd);
         }
         close(tcp_listener);
+        device_log_close(&logger);
         return EXIT_FAILURE;
     }
 
     device_print_info(&device, stdout);
+    printf("  Log File       : %s\n", logger.file_path);
     printf("Listening: TCP port %u, UDP discovery port %u\n",
            (unsigned int)device.tcp_port,
            (unsigned int)device.discovery_port);
     fflush(stdout);
+    (void)device_log_write(
+        &logger, "STARTUP",
+        "device initialized (type=%s, state=%s, tcp_port=%u, discovery_port=%u)",
+        device_type_to_string(device.type),
+        device.is_on ? "ON" : "OFF",
+        (unsigned int)device.tcp_port,
+        (unsigned int)device.discovery_port);
 
     while (!stop_requested) {
         fd_set read_set;
@@ -947,11 +1093,13 @@ int main(int argc, char **argv)
                        device_type_to_string(device.type),
                        device.id);
                 fflush(stdout);
+                (void)device_log_write(&logger, "DISCOVERY",
+                                       "replied to %d scan probe(s)", replied);
             }
         }
 
         if (FD_ISSET(tcp_listener, &read_set)) {
-            accept_clients(tcp_listener, clients);
+            accept_clients(tcp_listener, clients, &logger);
         }
 
         for (int fd = 0; fd < FD_SETSIZE && !stop_requested; ++fd) {
@@ -960,16 +1108,17 @@ int main(int argc, char **argv)
             if (!client->active) {
                 continue;
             }
-            if (FD_ISSET(fd, &read_set) && !read_client(fd, client, &device)) {
-                clear_client(client, fd);
+            if (FD_ISSET(fd, &read_set) &&
+                !read_client(fd, client, &device, &logger)) {
+                clear_client(client, fd, &logger);
                 continue;
             }
             if (client->active && FD_ISSET(fd, &write_set) &&
                 !write_client(fd, client)) {
-                clear_client(client, fd);
+                clear_client(client, fd, &logger);
             }
         }
-        if (simulate_scheduled_feeding(&device, last_fed_day) < 0) {
+        if (simulate_scheduled_feeding(&device, last_fed_day, &logger) < 0) {
             perror("simulate_scheduled_feeding");
             exit_status = EXIT_FAILURE;
             break;
@@ -978,9 +1127,13 @@ int main(int argc, char **argv)
 
     for (int fd = 0; fd < FD_SETSIZE; ++fd) {
         if (clients[fd].active) {
-            clear_client(&clients[fd], fd);
+            clear_client(&clients[fd], fd, &logger);
         }
     }
+    (void)device_log_write(&logger, "SHUTDOWN",
+                           "device server stopped (exit_status=%d)",
+                           exit_status);
+    device_log_close(&logger);
     close(udp_discovery_fd);
     close(tcp_listener);
     return exit_status;
