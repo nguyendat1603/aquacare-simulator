@@ -1,6 +1,8 @@
 *.o
 *.exe
 *.log
+*.db
+*.db.tmp
 tcp_server
 tcp_client
 test_tcp_stream
@@ -9,7 +11,9 @@ test_discovery
 device_server
 device_scanner
 device_client
+pond_manager
 test_auth
 test_connection
 test_control
 test_device_log
+test_pond

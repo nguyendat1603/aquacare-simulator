@@ -1,4 +1,4 @@
-﻿# aquacare-simulator
+# aquacare-simulator
 Hệ thống chăm sóc hải sản trong hồ nuôi bao gồm các bộ phận:
  - Các cảm biến môi trường đo đạc nồng độ muối, nồng độ oxi, độ pH trong nước
  - Bộ phận bơm nước với lưu lượng V (m3/giờ) và bơm trong T (giờ) do người dùng thiết lập.
@@ -151,7 +151,7 @@ không echo ra terminal và giữ token trong bộ nhớ của phiên.
 Biên dịch client và kiểm thử xác thực trên Ubuntu/Linux:
 
 ```sh
-gcc -Wall -Wextra -std=c11 tcp_stream.c device.c auth.c device_connection.c control.c device_client.c -o device_client
+gcc -Wall -Wextra -std=c11 tcp_stream.c device.c auth.c device_connection.c control.c device_session.c device_client.c -o device_client
 gcc -Wall -Wextra -std=c11 -pthread tcp_stream.c device.c auth.c test_auth.c -o test_auth
 ./test_auth
 ```
@@ -181,7 +181,7 @@ thu hồi phiên. Chức năng quét không được lặp lại: truyền Devic
 đã có cho client:
 
 ```sh
-gcc -Wall -Wextra -std=c11 tcp_stream.c device.c auth.c device_connection.c control.c device_client.c -o device_client
+gcc -Wall -Wextra -std=c11 tcp_stream.c device.c auth.c device_connection.c control.c device_session.c device_client.c -o device_client
 gcc -Wall -Wextra -std=c11 -pthread tcp_stream.c device.c auth.c device_connection.c test_connection.c -o test_connection
 ./test_connection
 ./device_client SEN-POND-01 127.0.0.1 9001
@@ -260,6 +260,22 @@ gcc -Wall -Wextra -std=c11 device.c device_log.c test_device_log.c -o test_devic
 ./test_device_log
 ```
 
+## Quản lý thông tin hồ nuôi
+
+Module `pond.h` và `pond.c` quản lý hồ nuôi và danh sách thiết bị gắn vào từng hồ, lưu bền vững ra file (`aquacare_ponds.db` hoặc `--db <path>`):
+
+- Thông tin mỗi hồ nuôi gồm: `id` (tự sinh `PND-<8HEX>-<4SEQ>` hoặc tùy chọn), tên hồ (`name`), loài hải sản (`species`), vị trí (`location`), diện tích (`area_m2`), độ sâu (`depth_m`, tự tính thể tích nước `m3`), ngưỡng môi trường mục tiêu (`salinity`, `oxygen`, `ph_min`, `ph_max`) và danh sách thiết bị thuộc hồ (tối đa 32 thiết bị/hồ, mỗi `device_id` chỉ gắn với một hồ).
+- Chương trình `pond_manager.c` tích hợp quản lý hồ nuôi, quét thiết bị UDP (`scan`), thêm/gỡ thiết bị vào hồ (`add-dev`, `add-dev-manual`, `del-dev`) và kết nối điều khiển trực tiếp thiết bị trong hồ (`connect [<pond_id>] <device_id>`) qua phiên `device_session.c`.
+
+Biên dịch và chạy `pond_manager` cùng kiểm thử `test_pond` trên Ubuntu/Linux:
+
+```sh
+gcc -Wall -Wextra -std=c11 tcp_stream.c device.c discovery.c auth.c device_connection.c control.c device_session.c pond.c pond_manager.c -o pond_manager
+gcc -Wall -Wextra -std=c11 device.c auth.c discovery.c pond.c test_pond.c -o test_pond
+./test_pond
+./pond_manager --db aquacare_ponds.db
+```
+
 ## Tổng kết các phần đã hoàn thành (ver1.0)
 
 Các hạng mục đã triển khai và kiểm thử trong repository:
@@ -279,6 +295,7 @@ Các hạng mục đã triển khai và kiểm thử trong repository:
 13. **Điều khiển trực tiếp bơm, sục khí và cho ăn (1 điểm)**: `on`/`off` điều khiển trực tiếp `WATER_PUMP` và `AERATOR`; `feed-now <Wf>` mô phỏng cho ăn tức thời mà không sửa lịch. Tất cả yêu cầu điều khiển qua TCP đều cần token của phiên (`device.h`, `device.c`, `control.h`, `control.c`, `device_server.c`, `device_client.c`, `test_control.c`).
 14. **Lấy thông tin, thông số mỗi loại thiết bị (2 điểm)**: Lệnh có xác thực `GET_STATUS <APP_ID> <TOKEN>`, bộ giải mã `control_parse_status_response()` cho đủ 5 loại thiết bị (`ENV_SENSOR`, `WATER_PUMP`, `AERATOR`, `PH_BALANCER`, `AUTO_FEEDER`) và lệnh client `status` (`control.h`, `control.c`, `device_server.c`, `device_client.c`, `test_control.c`).
 15. **Ghi log hoạt động trên mỗi thiết bị (1 điểm)**: Ghi log có dấu thời gian ra file `<device_id>.log` (hoặc `--log-file`) cho toàn bộ sự kiện khởi động, quét UDP, kết nối, xác thực, điều khiển, lập lịch, dừng thiết bị, kèm truy vấn từ xa `GET_LOGS` / `logs [count]` (`device_log.h`, `device_log.c`, `device_server.c`, `device_client.c`, `test_device_log.c`).
+16. **Quản lý thông tin hồ nuôi (1 điểm)**: Tạo/sửa/xem/xóa hồ nuôi, thiết lập chỉ tiêu môi trường mục tiêu, quét và gán/gỡ thiết bị theo hồ, lưu bền vững ra file và kết nối điều khiển thiết bị theo hồ (`pond.h`, `pond.c`, `device_session.h`, `device_session.c`, `pond_manager.c`, `test_pond.c`).
 
 Chạy toàn bộ các bộ kiểm thử nhanh trên Ubuntu/Linux:
 
@@ -290,6 +307,7 @@ gcc -Wall -Wextra -std=c11 -pthread tcp_stream.c device.c auth.c test_auth.c -o 
 gcc -Wall -Wextra -std=c11 -pthread tcp_stream.c device.c auth.c device_connection.c test_connection.c -o test_connection && ./test_connection
 gcc -Wall -Wextra -std=c11 -pthread tcp_stream.c device.c auth.c control.c test_control.c -o test_control && ./test_control
 gcc -Wall -Wextra -std=c11 device.c device_log.c test_device_log.c -o test_device_log && ./test_device_log
+gcc -Wall -Wextra -std=c11 device.c auth.c discovery.c pond.c test_pond.c -o test_pond && ./test_pond
 ```
 
 Sau khi build `device_server` và `device_client` theo các lệnh phía trên, chạy thử
