@@ -1,0 +1,2018 @@
+<!-- Pond A1 — AquaCare Simulator -->
+<!DOCTYPE html><html lang="vi"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Ao A1 — AquaCare Simulator</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'ocean-navy': '#0F1E2E',
+        'on-ocean-navy': '#F4F7FA',
+        'ocean-navy-hover': '#1A2E44',
+        'ocean-navy-border': '#233142',
+        'ocean-navy-muted': '#9EACC1',
+        'teal-accent': '#0EA5A4',
+        'primary': '#006A69',
+        'on-primary': '#FFFFFF',
+        'primary-container': '#E6F7F7',
+        'on-primary-container': '#003736',
+        'surface': '#F4F7FA',
+        'on-surface': '#0F1E2E',
+        'surface-card': '#FFFFFF',
+        'on-surface-card': '#0F1E2E',
+        'surface-subtle': '#EAF1F6',
+        'on-surface-muted': '#505F76',
+        'outline': '#CBD5E1',
+        'outline-variant': '#E2E8F0',
+        'success': '#0B815A',
+        'success-container': '#ECFDF5',
+        'on-success-container': '#003824',
+        'warning': '#9D6607',
+        'warning-container': '#FFFBEB',
+        'on-warning-container': '#472A00',
+        'error': '#CE3B3B',
+        'error-container': '#FEF2F2',
+        'on-error-container': '#68000A',
+        'terminal-bg': '#0B1622',
+        'on-terminal': '#D5E4FA',
+      },
+      borderRadius: {
+        'sm': '4px',
+        'DEFAULT': '8px',
+        'md': '12px',
+        'lg': '16px',
+        'xl': '24px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '16px',
+        'gutter-lg': '24px',
+        'gutter-xl': '32px',
+        'section': '32px',
+        'page-margin': '24px',
+      },
+      fontFamily: {
+        'display': ['"Plus Jakarta Sans"', 'sans-serif'],
+        'headline': ['"Plus Jakarta Sans"', 'sans-serif'],
+        'title': ['"Plus Jakarta Sans"', 'sans-serif'],
+        'body': ['"Inter"', 'sans-serif'],
+        'label': ['"Inter"', 'sans-serif'],
+        'mono': ['"JetBrains Mono"', 'monospace'],
+      },
+      fontSize: {
+        'display-sm': ['36px', { lineHeight: '44px', letterSpacing: '-0.5px', fontWeight: '700' }],
+        'display-sm-mobile': ['28px', { lineHeight: '36px', letterSpacing: '-0.25px', fontWeight: '700' }],
+        'headline-lg': ['24px', { lineHeight: '32px', letterSpacing: '-0.25px', fontWeight: '700' }],
+        'headline-md': ['20px', { lineHeight: '28px', letterSpacing: '-0.15px', fontWeight: '600' }],
+        'title-lg': ['18px', { lineHeight: '26px', letterSpacing: '0px', fontWeight: '600' }],
+        'title-md': ['16px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '600' }],
+        'title-sm': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '600' }],
+        'body-lg': ['16px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-sm': ['12px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '400' }],
+        'label-lg': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '600' }],
+        'label-md': ['12px', { lineHeight: '16px', letterSpacing: '0.1px', fontWeight: '600' }],
+        'label-sm': ['11px', { lineHeight: '14px', letterSpacing: '0.25px', fontWeight: '600' }],
+        'mono-lg': ['28px', { lineHeight: '34px', letterSpacing: '-0.5px', fontWeight: '700' }],
+        'mono-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '500' }],
+        'mono-sm': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '500' }],
+      },
+      transitionDuration: {
+        'state-change': '150ms',
+        'surface-enter': '220ms',
+        'surface-exit': '150ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+        'surface-exit': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+        'surface-exit': 'cubic-bezier(0.3, 0, 1, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@500;600;700&amp;family=Inter:wght@400;500;600&amp;family=JetBrains+Mono:wght@400;500;700&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>
+    .material-symbols-outlined, .material-symbols-rounded, .material-symbols-sharp, .material-icons {
+      display: inline-block; width: 1em; height: 1em; line-height: 1 !important;
+      box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle;
+    }
+    [hidden] { display: none !important; }
+  </style>
+</head>
+<body class="bg-surface text-on-surface font-body antialiased">
+  <div class="min-h-[1024px] flex flex-col lg:flex-row" data-stitch-vh="min-h-[1024px]===min-h-screen">
+
+    <!-- Left Navigation Sidebar (260px, Deep Ocean Navy) -->
+    <aside class="w-full lg:w-[260px] shrink-0 bg-ocean-navy text-on-ocean-navy flex flex-col justify-between border-r border-ocean-navy-border min-h-[1024px]" data-stitch-vh="min-h-[1024px]===min-h-screen">
+      <div class="flex flex-col">
+        <!-- Brand Header -->
+        <div class="px-5 py-5 border-b border-ocean-navy-border flex flex-col gap-3">
+          <div class="flex items-center gap-3">
+            <div class="w-9 h-9 rounded bg-teal-accent/15 border border-teal-accent/40 flex items-center justify-center shrink-0">
+              <svg class="w-5 h-5 text-teal-accent" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M2 12c2-2.5 4-2.5 6 0s4 2.5 6 0 4-2.5 6 0"></path>
+                <path d="M2 17c2-2.5 4-2.5 6 0s4 2.5 6 0 4-2.5 6 0"></path>
+                <path d="M12 3l3 4a3 3 0 1 1-6 0l3-4z"></path>
+              </svg>
+            </div>
+            <div class="flex flex-col">
+              <span class="font-headline text-title-md text-on-ocean-navy leading-tight" data-design-text-token="title-md">AquaCare</span>
+              <span class="font-body text-body-sm text-ocean-navy-muted" data-design-text-token="body-sm">Bộ Điều Khiển Ao</span>
+            </div>
+          </div>
+          <div class="flex items-center justify-between px-2.5 py-1.5 rounded bg-ocean-navy-hover border border-ocean-navy-border">
+            <span class="font-label text-label-sm text-ocean-navy-muted" data-design-text-token="label-sm">MÃ ĐK</span>
+            <span class="font-mono text-mono-sm text-teal-accent tabular-nums" data-design-text-token="mono-sm">APP-7F3A9C12</span>
+          </div>
+        </div>
+
+        <!-- Ponds Section -->
+        <div class="p-4 flex flex-col gap-3">
+          <div class="flex items-center justify-between px-1">
+            <span class="font-label text-label-sm text-ocean-navy-muted uppercase tracking-wider" data-design-text-token="label-sm">Danh Sách Ao</span>
+            <button type="button" onclick="appendLog(&#39;SYSTEM&#39;, &#39;SYS-CTRL&#39;, &#39;Đã mở trình tạo Ao nuôi mới&#39;)" class="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-ocean-navy-hover border border-teal-accent/50 text-on-ocean-navy hover:bg-primary transition-colors duration-state-change cursor-pointer">
+              <span class="material-symbols-outlined text-body-md text-teal-accent" aria-hidden="true">add</span>
+              <span class="font-label text-label-sm" data-design-text-token="label-sm">Thêm Ao</span>
+            </button>
+          </div>
+
+          <nav aria-label="Danh sách Ao" class="flex flex-col gap-1.5" id="pond-list">
+            <button type="button" data-pond="pond-a1" onclick="selectPond(&#39;pond-a1&#39;)" class="pond-nav-btn w-full text-left px-3 py-2.5 rounded bg-ocean-navy-hover border border-teal-accent/50 flex items-center justify-between gap-2 transition-colors duration-state-change cursor-pointer">
+              <div class="flex items-center gap-2.5 min-w-0">
+                <span class="w-2.5 h-2.5 rounded-full bg-success shrink-0" aria-label="Ổn định"></span>
+                <div class="flex flex-col min-w-0">
+                  <span class="font-title text-title-sm text-on-ocean-navy" data-design-text-token="title-sm">Ao A1</span>
+                  <span class="font-body text-body-sm text-ocean-navy-muted" data-design-text-token="body-sm">Tôm Thẻ Chân Trắng</span>
+                </div>
+              </div>
+              <span class="px-2 py-0.5 rounded-full bg-ocean-navy border border-ocean-navy-border font-mono text-mono-sm text-on-ocean-navy tabular-nums shrink-0" data-design-text-token="mono-sm">5</span>
+            </button>
+
+            <button type="button" data-pond="pond-b2" onclick="selectPond(&#39;pond-b2&#39;)" class="pond-nav-btn w-full text-left px-3 py-2.5 rounded border border-transparent hover:bg-ocean-navy-hover flex items-center justify-between gap-2 transition-colors duration-state-change cursor-pointer">
+              <div class="flex items-center gap-2.5 min-w-0">
+                <span class="w-2.5 h-2.5 rounded-full bg-success shrink-0" aria-label="Ổn định"></span>
+                <div class="flex flex-col min-w-0">
+                  <span class="font-title text-title-sm text-on-ocean-navy" data-design-text-token="title-sm">Ao B2</span>
+                  <span class="font-body text-body-sm text-ocean-navy-muted" data-design-text-token="body-sm">Tôm Sú</span>
+                </div>
+              </div>
+              <span class="px-2 py-0.5 rounded-full bg-ocean-navy-hover font-mono text-mono-sm text-ocean-navy-muted tabular-nums shrink-0" data-design-text-token="mono-sm">4</span>
+            </button>
+
+            <button type="button" data-pond="pond-c1" onclick="selectPond(&#39;pond-c1&#39;)" class="pond-nav-btn w-full text-left px-3 py-2.5 rounded border border-transparent hover:bg-ocean-navy-hover flex items-center justify-between gap-2 transition-colors duration-state-change cursor-pointer">
+              <div class="flex items-center gap-2.5 min-w-0">
+                <span class="w-2.5 h-2.5 rounded-full bg-warning shrink-0" aria-label="Cảnh báo"></span>
+                <div class="flex flex-col min-w-0">
+                  <span class="font-title text-title-sm text-on-ocean-navy" data-design-text-token="title-sm">Ao C1</span>
+                  <span class="font-body text-body-sm text-ocean-navy-muted" data-design-text-token="body-sm">Cá Chẽm</span>
+                </div>
+              </div>
+              <span class="px-2 py-0.5 rounded-full bg-ocean-navy-hover font-mono text-mono-sm text-ocean-navy-muted tabular-nums shrink-0" data-design-text-token="mono-sm">4</span>
+            </button>
+          </nav>
+        </div>
+      </div>
+
+      <!-- Bottom Navigation Links -->
+      <div class="p-4 border-t border-ocean-navy-border flex flex-col gap-1">
+        <button type="button" onclick="openScannerModal()" class="w-full flex items-center gap-3 px-3 py-2 rounded text-ocean-navy-muted hover:text-on-ocean-navy hover:bg-ocean-navy-hover transition-colors duration-state-change cursor-pointer">
+          <span class="material-symbols-outlined text-title-md" aria-hidden="true">radar</span>
+          <span class="font-label text-label-md" data-design-text-token="label-md">Quét Thiết Bị (UDP)</span>
+        </button>
+        <button type="button" onclick="toggleLogsPanel(true)" class="w-full flex items-center gap-3 px-3 py-2 rounded text-ocean-navy-muted hover:text-on-ocean-navy hover:bg-ocean-navy-hover transition-colors duration-state-change cursor-pointer">
+          <span class="material-symbols-outlined text-title-md" aria-hidden="true">terminal</span>
+          <span class="font-label text-label-md" data-design-text-token="label-md">Nhật Ký Hoạt Động</span>
+        </button>
+        <button type="button" onclick="appendLog(&#39;SYSTEM&#39;, &#39;SYS-CTRL&#39;, &#39;Đã mở Cài đặt hệ thống&#39;)" class="w-full flex items-center gap-3 px-3 py-2 rounded text-ocean-navy-muted hover:text-on-ocean-navy hover:bg-ocean-navy-hover transition-colors duration-state-change cursor-pointer">
+          <span class="material-symbols-outlined text-title-md" aria-hidden="true">settings</span>
+          <span class="font-label text-label-md" data-design-text-token="label-md">Cài Đặt</span>
+        </button>
+      </div>
+    </aside>
+
+    <!-- Main Workspace -->
+    <div class="flex-1 flex flex-col min-w-0">
+
+      <!-- Top Header Bar -->
+      <header class="bg-surface-card border-b border-outline-variant px-6 py-4 flex flex-col gap-3">
+        <div class="flex flex-wrap items-start justify-between gap-4">
+          <div class="flex flex-col gap-1.5">
+            <div class="flex flex-wrap items-center gap-3">
+              <h1 id="pond-title" class="font-headline text-headline-lg text-on-surface" data-design-text-token="headline-lg">Ao A1 — Tôm Thẻ Chân Trắng</h1>
+              <span id="pond-id" class="px-2.5 py-0.5 rounded bg-surface-subtle border border-outline-variant font-mono text-mono-sm text-on-surface-muted tabular-nums" data-design-text-token="mono-sm">PND-4A91B2C0-0001</span>
+            </div>
+            <div class="flex flex-wrap items-center gap-4 text-on-surface-muted">
+              <span class="inline-flex items-center gap-1.5">
+                <span class="material-symbols-outlined text-body-md" aria-hidden="true">location_on</span>
+                <span id="pond-location" class="font-body text-body-sm" data-design-text-token="body-sm">Khu Bắc - Phân khu 2</span>
+              </span>
+              <span class="inline-flex items-center gap-1.5">
+                <span class="material-symbols-outlined text-body-md" aria-hidden="true">straighten</span>
+                <span id="pond-dims" class="font-mono text-mono-sm tabular-nums" data-design-text-token="mono-sm">500 m² · sâu 1.8 m · 900 m³</span>
+              </span>
+            </div>
+          </div>
+
+          <div class="flex flex-wrap items-center gap-2.5">
+            <button type="button" onclick="appendLog(&#39;SYSTEM&#39;, &#39;PND-4A91B2C0-0001&#39;, &#39;Đã mở cấu hình Chỉnh sửa Ao&#39;)" class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded bg-surface-card border border-outline text-on-surface hover:bg-surface-subtle transition-colors duration-state-change cursor-pointer">
+              <span class="material-symbols-outlined text-body-lg" aria-hidden="true">edit</span>
+              <span class="font-label text-label-md" data-design-text-token="label-md">Sửa Ao</span>
+            </button>
+            <button type="button" onclick="openScannerModal()" class="inline-flex items-center gap-1.5 px-4 py-2 rounded bg-primary text-on-primary hover:bg-on-primary-container transition-colors duration-state-change cursor-pointer">
+              <span class="material-symbols-outlined text-body-lg" aria-hidden="true">radar</span>
+              <span class="font-label text-label-md" data-design-text-token="label-md">Quét Thiết Bị (UDP)</span>
+            </button>
+            <button type="button" onclick="openAuthModal(&#39;NEW-DEV-0006&#39;, &#39;192.168.1.46:9006&#39;)" class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded bg-surface-card border border-outline text-on-surface hover:bg-surface-subtle transition-colors duration-state-change cursor-pointer">
+              <span class="material-symbols-outlined text-body-lg" aria-hidden="true">add_circle</span>
+              <span class="font-label text-label-md" data-design-text-token="label-md">Thêm Thủ Công</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Target Thresholds Strip -->
+        <div class="flex flex-wrap items-center gap-3 pt-2 border-t border-outline-variant">
+          <span class="font-label text-label-sm text-on-surface-muted uppercase" data-design-text-token="label-sm">Ngưỡng Mục Tiêu</span>
+          <div class="flex flex-wrap items-center gap-2">
+            <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-surface border border-outline-variant">
+              <span class="font-body text-body-sm text-on-surface-muted" data-design-text-token="body-sm">Độ Mặn</span>
+              <span class="font-mono text-mono-sm text-on-surface tabular-nums" data-design-text-token="mono-sm">20.0 ppt</span>
+            </span>
+            <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-surface border border-outline-variant">
+              <span class="font-body text-body-sm text-on-surface-muted" data-design-text-token="body-sm">O₂ Mục Tiêu</span>
+              <span class="font-mono text-mono-sm text-on-surface tabular-nums" data-design-text-token="mono-sm">≥ 6.5 mg/L</span>
+            </span>
+            <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-surface border border-outline-variant">
+              <span class="font-body text-body-sm text-on-surface-muted" data-design-text-token="body-sm">pH Mục Tiêu</span>
+              <span class="font-mono text-mono-sm text-on-surface tabular-nums" data-design-text-token="mono-sm">7.0 – 8.0</span>
+            </span>
+          </div>
+        </div>
+      </header>
+
+      <!-- Main Content Area -->
+      <main class="flex-1 p-6 flex flex-col gap-6">
+
+        <!-- Live Environmental Telemetry Banner -->
+        <section aria-labelledby="telemetry-heading" class="flex flex-col gap-3">
+          <div class="flex flex-wrap items-center justify-between gap-3">
+            <div class="flex flex-wrap items-center gap-3">
+              <h2 id="telemetry-heading" class="font-headline text-title-lg text-on-surface" data-design-text-token="title-lg">Thông Số Môi Trường Trực Tiếp</h2>
+              <span class="px-2 py-0.5 rounded bg-surface-card border border-outline-variant font-mono text-mono-sm text-on-surface-muted tabular-nums" data-design-text-token="mono-sm">ENV_SENSOR · SEN-POND-01</span>
+            </div>
+            <span data-component-id="badge-success" data-component-type="badge" data-component-variant="success" role="status" class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-success-container text-on-success-container">
+              <span class="w-2 h-2 rounded-full bg-success" aria-hidden="true"></span>
+              <span class="font-label text-label-sm" data-design-text-token="label-sm">ĐÃ KẾT NỐI · BẬT</span>
+            </span>
+          </div>
+
+          <div class="grid grid-cols-1 md:grid-cols-3 gap-4 items-stretch">
+            <!-- KPI 1: Salinity -->
+            <article data-component-id="card-elevated" data-component-type="card" data-component-variant="elevated" class="h-full bg-surface-card border border-outline-variant rounded-md p-5 shadow-sm flex flex-col justify-between gap-3">
+              <div class="flex items-center justify-between gap-2">
+                <div class="flex items-center gap-2">
+                  <span class="material-symbols-outlined text-primary text-title-md" aria-hidden="true">water_drop</span>
+                  <h3 class="font-title text-title-sm text-on-surface-muted" data-design-text-token="title-sm">Độ Mặn</h3>
+                </div>
+                <span class="px-2 py-0.5 rounded-full bg-success-container text-on-success-container font-label text-label-sm" data-design-text-token="label-sm">Đạt Ngưỡng</span>
+              </div>
+              <div class="flex items-baseline justify-between gap-2">
+                <p id="kpi-salinity" class="font-mono text-mono-lg text-on-surface tabular-nums" data-design-text-token="mono-lg">20.4 ppt</p>
+                <span class="font-mono text-mono-sm text-on-surface-muted tabular-nums" data-design-text-token="mono-sm">Mục tiêu: 20.0 ppt</span>
+              </div>
+              <div class="flex flex-col gap-1">
+                <div class="w-full h-2 rounded-full bg-surface-subtle overflow-hidden">
+                  <div class="h-full bg-teal-accent rounded-full" style="width: 68%;"></div>
+                </div>
+                <div class="flex justify-between font-mono text-mono-sm text-on-surface-muted tabular-nums">
+                  <span data-design-text-token="mono-sm">15.0</span>
+                  <span data-design-text-token="mono-sm">25.0 ppt</span>
+                </div>
+              </div>
+            </article>
+
+            <!-- KPI 2: Dissolved Oxygen -->
+            <article data-component-id="card-elevated" data-component-type="card" data-component-variant="elevated" class="h-full bg-surface-card border border-outline-variant rounded-md p-5 shadow-sm flex flex-col justify-between gap-3">
+              <div class="flex items-center justify-between gap-2">
+                <div class="flex items-center gap-2">
+                  <span class="material-symbols-outlined text-primary text-title-md" aria-hidden="true">air</span>
+                  <h3 class="font-title text-title-sm text-on-surface-muted" data-design-text-token="title-sm">Oxy Hòa Tan (O₂)</h3>
+                </div>
+                <span class="px-2 py-0.5 rounded-full bg-success-container text-on-success-container font-label text-label-sm" data-design-text-token="label-sm">Tối Ưu</span>
+              </div>
+              <div class="flex items-baseline justify-between gap-2">
+                <p id="kpi-oxygen" class="font-mono text-mono-lg text-on-surface tabular-nums" data-design-text-token="mono-lg">6.8 mg/L</p>
+                <span class="font-mono text-mono-sm text-on-surface-muted tabular-nums" data-design-text-token="mono-sm">Mục tiêu: ≥ 6.5 mg/L</span>
+              </div>
+              <div class="flex flex-col gap-1">
+                <div class="w-full h-2 rounded-full bg-surface-subtle overflow-hidden">
+                  <div class="h-full bg-success rounded-full" style="width: 76%;"></div>
+                </div>
+                <div class="flex justify-between font-mono text-mono-sm text-on-surface-muted tabular-nums">
+                  <span data-design-text-token="mono-sm">4.0</span>
+                  <span data-design-text-token="mono-sm">9.0 mg/L</span>
+                </div>
+              </div>
+            </article>
+
+            <!-- KPI 3: Water pH -->
+            <article data-component-id="card-elevated" data-component-type="card" data-component-variant="elevated" class="h-full bg-surface-card border border-outline-variant rounded-md p-5 shadow-sm flex flex-col justify-between gap-3">
+              <div class="flex items-center justify-between gap-2">
+                <div class="flex items-center gap-2">
+                  <span class="material-symbols-outlined text-primary text-title-md" aria-hidden="true">science</span>
+                  <h3 class="font-title text-title-sm text-on-surface-muted" data-design-text-token="title-sm">Độ pH Nước</h3>
+                </div>
+                <span class="px-2 py-0.5 rounded-full bg-success-container text-on-success-container font-label text-label-sm" data-design-text-token="label-sm">Cân Bằng</span>
+              </div>
+              <div class="flex items-baseline justify-between gap-2">
+                <p id="kpi-ph" class="font-mono text-mono-lg text-on-surface tabular-nums" data-design-text-token="mono-lg">7.4</p>
+                <span class="font-mono text-mono-sm text-on-surface-muted tabular-nums" data-design-text-token="mono-sm">Mục tiêu: 7.0 – 8.0</span>
+              </div>
+              <div class="flex flex-col gap-1">
+                <div class="w-full h-2 rounded-full bg-surface-subtle overflow-hidden">
+                  <div class="h-full bg-teal-accent rounded-full" style="width: 58%;"></div>
+                </div>
+                <div class="flex justify-between font-mono text-mono-sm text-on-surface-muted tabular-nums">
+                  <span data-design-text-token="mono-sm">6.0</span>
+                  <span data-design-text-token="mono-sm">9.0 pH</span>
+                </div>
+              </div>
+            </article>
+          </div>
+        </section>
+
+        <!-- Pond Devices 2-Column Grid -->
+        <section aria-labelledby="devices-heading" class="flex flex-col gap-3">
+          <div class="flex items-center justify-between">
+            <h2 id="devices-heading" class="font-headline text-title-lg text-on-surface" data-design-text-token="title-lg">Thiết Bị Ao Nuôi</h2>
+            <span class="font-body text-body-sm text-on-surface-muted" data-design-text-token="body-sm">4 thiết bị điều khiển đã gán</span>
+          </div>
+
+          <div class="grid grid-cols-1 lg:grid-cols-2 gap-4 items-stretch">
+
+            <!-- 1. Water Pump Card -->
+            <article data-component-id="card-action" data-component-type="card" data-component-variant="action" class="h-full bg-surface-card border border-outline-variant rounded-md p-5 shadow-sm flex flex-col justify-between gap-4">
+              <div class="flex flex-col gap-3">
+                <header class="flex items-start justify-between gap-3">
+                  <div class="flex flex-col gap-1">
+                    <div class="flex flex-wrap items-center gap-2">
+                      <h3 class="font-title text-title-md text-on-surface" data-design-text-token="title-md">Máy Bơm Nước #1</h3>
+                      <span class="px-2 py-0.5 rounded bg-primary-container text-on-primary-container font-label text-label-sm" data-design-text-token="label-sm">WATER_PUMP</span>
+                    </div>
+                    <p class="font-mono text-mono-sm text-on-surface-muted tabular-nums" data-design-text-token="mono-sm">PMP-8B21C409-0002 · 192.168.1.42:9002</p>
+                  </div>
+                  <div class="flex items-center gap-1.5">
+                    <button type="button" onclick="openAuthModal(&#39;PMP-8B21C409-0002&#39;, &#39;192.168.1.42:9002&#39;)" title="Kết nối / Xác thực" aria-label="Kết nối hoặc xác thực Máy Bơm Nước #1" class="inline-flex items-center justify-center w-8 h-8 rounded bg-surface-subtle text-on-surface-muted hover:text-on-surface hover:bg-outline-variant cursor-pointer">
+                      <span class="material-symbols-outlined text-body-lg" aria-hidden="true">lan</span>
+                    </button>
+                    <button type="button" onclick="appendLog(&#39;AUTH&#39;, &#39;PMP-8B21C409-0002&#39;, &#39;Đã mở hộp thoại đổi mật khẩu&#39;)" title="Đổi mật khẩu" aria-label="Đổi mật khẩu cho Máy Bơm Nước #1" class="inline-flex items-center justify-center w-8 h-8 rounded bg-surface-subtle text-on-surface-muted hover:text-on-surface hover:bg-outline-variant cursor-pointer">
+                      <span class="material-symbols-outlined text-body-lg" aria-hidden="true">key</span>
+                    </button>
+                    <button type="button" onclick="filterLogsByDevice(&#39;PMP-8B21C409-0002&#39;)" title="Xem nhật ký" aria-label="Xem nhật ký của Máy Bơm Nước #1" class="inline-flex items-center justify-center w-8 h-8 rounded bg-surface-subtle text-on-surface-muted hover:text-on-surface hover:bg-outline-variant cursor-pointer">
+                      <span class="material-symbols-outlined text-body-lg" aria-hidden="true">terminal</span>
+                    </button>
+                  </div>
+                </header>
+
+                <div class="flex items-center justify-between gap-3">
+                  <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-success-container text-on-success-container">
+                    <span class="w-1.5 h-1.5 rounded-full bg-success" aria-hidden="true"></span>
+                    <span class="font-label text-label-sm" data-design-text-token="label-sm">ĐÃ KẾT NỐI</span>
+                  </span>
+                  <div class="flex items-center gap-2">
+                    <span id="status-pump" class="font-mono text-mono-sm text-success" data-design-text-token="mono-sm">BẬT</span>
+                    <button type="button" role="switch" aria-checked="true" aria-label="Bật hoặc tắt Máy Bơm Nước #1" onclick="toggleDevicePower(this, &#39;status-pump&#39;, &#39;PMP-8B21C409-0002&#39;)" class="relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent bg-success transition-colors duration-state-change">
+                      <span class="pointer-events-none inline-block h-5 w-5 transform rounded-full bg-surface-card shadow-sm transition-transform duration-state-change translate-x-5"></span>
+                    </button>
+                  </div>
+                </div>
+
+                <div class="grid grid-cols-2 gap-3 bg-surface rounded p-3 border border-outline-variant">
+                  <div class="flex flex-col gap-0.5">
+                    <span class="font-body text-body-sm text-on-surface-muted" data-design-text-token="body-sm">Lưu Lượng (V)</span>
+                    <span id="pump-flow-val" class="font-mono text-mono-md text-on-surface tabular-nums" data-design-text-token="mono-md">12.5 m³/h</span>
+                  </div>
+                  <div class="flex flex-col gap-0.5">
+                    <span class="font-body text-body-sm text-on-surface-muted" data-design-text-token="body-sm">Thời Gian (T)</span>
+                    <span id="pump-dur-val" class="font-mono text-mono-md text-on-surface tabular-nums" data-design-text-token="mono-md">2.0 h</span>
+                  </div>
+                </div>
+
+                <!-- Inline Config Drawer -->
+                <div id="pump-config" hidden class="bg-surface-subtle rounded p-3 border border-outline flex flex-wrap items-end gap-3">
+                  <label class="flex flex-col gap-1">
+                    <span class="font-label text-label-sm text-on-surface" data-design-text-token="label-sm">Lưu lượng V (m³/h)</span>
+                    <input id="pump-v-input" type="number" step="0.5" value="12.5" class="w-28 rounded border-outline bg-surface-card font-mono text-mono-sm px-2.5 py-1.5">
+                  </label>
+                  <label class="flex flex-col gap-1">
+                    <span class="font-label text-label-sm text-on-surface" data-design-text-token="label-sm">Thời gian T (h)</span>
+                    <input id="pump-t-input" type="number" step="0.5" value="2.0" class="w-24 rounded border-outline bg-surface-card font-mono text-mono-sm px-2.5 py-1.5">
+                  </label>
+                  <button type="button" onclick="savePumpConfig()" class="px-3 py-1.5 rounded bg-primary text-on-primary font-label text-label-md cursor-pointer">
+                    <span data-design-text-token="label-md">Áp Dụng</span>
+                  </button>
+                </div>
+              </div>
+
+              <footer class="flex items-center justify-end pt-2 border-t border-outline-variant">
+                <button type="button" onclick="toggleInlineConfig(&#39;pump-config&#39;)" class="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded bg-surface-card border border-outline text-on-surface hover:bg-surface-subtle transition-colors duration-state-change cursor-pointer">
+                  <span class="material-symbols-outlined text-body-md" aria-hidden="true">tune</span>
+                  <span class="font-label text-label-md" data-design-text-token="label-md">Cấu Hình Bơm</span>
+                </button>
+              </footer>
+            </article>
+
+            <!-- 2. Surface Aerator Card -->
+            <article data-component-id="card-action" data-component-type="card" data-component-variant="action" class="h-full bg-surface-card border border-outline-variant rounded-md p-5 shadow-sm flex flex-col justify-between gap-4">
+              <div class="flex flex-col gap-3">
+                <header class="flex items-start justify-between gap-3">
+                  <div class="flex flex-col gap-1">
+                    <div class="flex flex-wrap items-center gap-2">
+                      <h3 class="font-title text-title-md text-on-surface" data-design-text-token="title-md">Quạt Nước Bề Mặt #1</h3>
+                      <span class="px-2 py-0.5 rounded bg-primary-container text-on-primary-container font-label text-label-sm" data-design-text-token="label-sm">AERATOR</span>
+                    </div>
+                    <p class="font-mono text-mono-sm text-on-surface-muted tabular-nums" data-design-text-token="mono-sm">AER-3D90F112-0003 · 192.168.1.43:9003</p>
+                  </div>
+                  <div class="flex items-center gap-1.5">
+                    <button type="button" onclick="openAuthModal(&#39;AER-3D90F112-0003&#39;, &#39;192.168.1.43:9003&#39;)" title="Kết nối / Xác thực" aria-label="Kết nối hoặc xác thực Quạt Nước Bề Mặt #1" class="inline-flex items-center justify-center w-8 h-8 rounded bg-surface-subtle text-on-surface-muted hover:text-on-surface hover:bg-outline-variant cursor-pointer">
+                      <span class="material-symbols-outlined text-body-lg" aria-hidden="true">lan</span>
+                    </button>
+                    <button type="button" onclick="appendLog(&#39;AUTH&#39;, &#39;AER-3D90F112-0003&#39;, &#39;Đã mở hộp thoại đổi mật khẩu&#39;)" title="Đổi mật khẩu" aria-label="Đổi mật khẩu cho Quạt Nước Bề Mặt #1" class="inline-flex items-center justify-center w-8 h-8 rounded bg-surface-subtle text-on-surface-muted hover:text-on-surface hover:bg-outline-variant cursor-pointer">
+                      <span class="material-symbols-outlined text-body-lg" aria-hidden="true">key</span>
+                    </button>
+                    <button type="button" onclick="filterLogsByDevice(&#39;AER-3D90F112-0003&#39;)" title="Xem nhật ký" aria-label="Xem nhật ký của Quạt Nước Bề Mặt #1" class="inline-flex items-center justify-center w-8 h-8 rounded bg-surface-subtle text-on-surface-muted hover:text-on-surface hover:bg-outline-variant cursor-pointer">
+                      <span class="material-symbols-outlined text-body-lg" aria-hidden="true">terminal</span>
+                    </button>
+                  </div>
+                </header>
+
+                <div class="flex items-center justify-between gap-3">
+                  <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-success-container text-on-success-container">
+                    <span class="w-1.5 h-1.5 rounded-full bg-success" aria-hidden="true"></span>
+                    <span class="font-label text-label-sm" data-design-text-token="label-sm">ĐÃ KẾT NỐI</span>
+                  </span>
+                  <div class="flex items-center gap-2">
+                    <span id="status-aerator" class="font-mono text-mono-sm text-success" data-design-text-token="mono-sm">BẬT</span>
+                    <button type="button" role="switch" aria-checked="true" aria-label="Bật hoặc tắt Quạt Nước Bề Mặt #1" onclick="toggleDevicePower(this, &#39;status-aerator&#39;, &#39;AER-3D90F112-0003&#39;)" class="relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent bg-success transition-colors duration-state-change">
+                      <span class="pointer-events-none inline-block h-5 w-5 transform rounded-full bg-surface-card shadow-sm transition-transform duration-state-change translate-x-5"></span>
+                    </button>
+                  </div>
+                </div>
+
+                <div class="bg-surface rounded p-3 border border-outline-variant flex flex-col gap-2.5">
+                  <div class="flex items-center justify-between">
+                    <span class="font-body text-body-sm text-on-surface-muted" data-design-text-token="body-sm">Tốc Độ Quay (C)</span>
+                    <span class="font-mono text-mono-md text-on-surface tabular-nums" data-design-text-token="mono-md">150 rpm</span>
+                  </div>
+                  <div class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-outline-variant">
+                    <div class="flex flex-wrap items-center gap-1.5">
+                      <span class="px-2.5 py-0.5 rounded-full bg-surface-card border border-outline-variant font-mono text-mono-sm text-on-surface tabular-nums" data-design-text-token="mono-sm">05:00–07:30</span>
+                      <span class="px-2.5 py-0.5 rounded-full bg-surface-card border border-outline-variant font-mono text-mono-sm text-on-surface tabular-nums" data-design-text-token="mono-sm">17:30–19:30</span>
+                    </div>
+                    <span class="font-mono text-mono-sm text-on-surface-muted tabular-nums" data-design-text-token="mono-sm">2 / 8 khung giờ</span>
+                  </div>
+                </div>
+              </div>
+
+              <footer class="flex items-center justify-end pt-2 border-t border-outline-variant">
+                <button type="button" onclick="appendLog(&#39;SCHEDULE&#39;, &#39;AER-3D90F112-0003&#39;, &#39;Đã mở trình chỉnh sửa tốc độ &amp; lịch quạt nước&#39;)" class="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded bg-surface-card border border-outline text-on-surface hover:bg-surface-subtle transition-colors duration-state-change cursor-pointer">
+                  <span class="material-symbols-outlined text-body-md" aria-hidden="true">tune</span>
+                  <span class="font-label text-label-md" data-design-text-token="label-md">Cấu Hình Quạt</span>
+                </button>
+              </footer>
+            </article>
+
+            <!-- 3. pH Balancer Card -->
+            <article data-component-id="card-action" data-component-type="card" data-component-variant="action" class="h-full bg-surface-card border border-outline-variant rounded-md p-5 shadow-sm flex flex-col justify-between gap-4">
+              <div class="flex flex-col gap-3">
+                <header class="flex items-start justify-between gap-3">
+                  <div class="flex flex-col gap-1">
+                    <div class="flex flex-wrap items-center gap-2">
+                      <h3 class="font-title text-title-md text-on-surface" data-design-text-token="title-md">Bộ Cân Bằng pH #1</h3>
+                      <span class="px-2 py-0.5 rounded bg-primary-container text-on-primary-container font-label text-label-sm" data-design-text-token="label-sm">PH_BALANCER</span>
+                    </div>
+                    <p class="font-mono text-mono-sm text-on-surface-muted tabular-nums" data-design-text-token="mono-sm">PHB-9C44E821-0004 · 192.168.1.44:9004</p>
+                  </div>
+                  <div class="flex items-center gap-1.5">
+                    <button type="button" onclick="openAuthModal(&#39;PHB-9C44E821-0004&#39;, &#39;192.168.1.44:9004&#39;)" title="Kết nối / Xác thực" aria-label="Kết nối hoặc xác thực Bộ Cân Bằng pH #1" class="inline-flex items-center justify-center w-8 h-8 rounded bg-surface-subtle text-on-surface-muted hover:text-on-surface hover:bg-outline-variant cursor-pointer">
+                      <span class="material-symbols-outlined text-body-lg" aria-hidden="true">lan</span>
+                    </button>
+                    <button type="button" onclick="appendLog(&#39;AUTH&#39;, &#39;PHB-9C44E821-0004&#39;, &#39;Đã mở hộp thoại đổi mật khẩu&#39;)" title="Đổi mật khẩu" aria-label="Đổi mật khẩu cho Bộ Cân Bằng pH #1" class="inline-flex items-center justify-center w-8 h-8 rounded bg-surface-subtle text-on-surface-muted hover:text-on-surface hover:bg-outline-variant cursor-pointer">
+                      <span class="material-symbols-outlined text-body-lg" aria-hidden="true">key</span>
+                    </button>
+                    <button type="button" onclick="filterLogsByDevice(&#39;PHB-9C44E821-0004&#39;)" title="Xem nhật ký" aria-label="Xem nhật ký của Bộ Cân Bằng pH #1" class="inline-flex items-center justify-center w-8 h-8 rounded bg-surface-subtle text-on-surface-muted hover:text-on-surface hover:bg-outline-variant cursor-pointer">
+                      <span class="material-symbols-outlined text-body-lg" aria-hidden="true">terminal</span>
+                    </button>
+                  </div>
+                </header>
+
+                <div class="flex items-center justify-between gap-3">
+                  <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-success-container text-on-success-container">
+                    <span class="w-1.5 h-1.5 rounded-full bg-success" aria-hidden="true"></span>
+                    <span class="font-label text-label-sm" data-design-text-token="label-sm">ĐÃ KẾT NỐI</span>
+                  </span>
+                  <div class="flex items-center gap-2">
+                    <span id="status-ph" class="font-mono text-mono-sm text-on-surface-muted" data-design-text-token="mono-sm">TẮT</span>
+                    <button type="button" role="switch" aria-checked="false" aria-label="Bật hoặc tắt Bộ Cân Bằng pH #1" onclick="toggleDevicePower(this, &#39;status-ph&#39;, &#39;PHB-9C44E821-0004&#39;)" class="relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent bg-outline transition-colors duration-state-change">
+                      <span class="pointer-events-none inline-block h-5 w-5 transform rounded-full bg-surface-card shadow-sm transition-transform duration-state-change translate-x-0"></span>
+                    </button>
+                  </div>
+                </div>
+
+                <div class="grid grid-cols-3 gap-3 bg-surface rounded p-3 border border-outline-variant">
+                  <div class="flex flex-col gap-0.5">
+                    <span class="font-body text-body-sm text-on-surface-muted" data-design-text-token="body-sm">Lượng Vôi (Wca)</span>
+                    <span class="font-mono text-mono-md text-on-surface tabular-nums" data-design-text-token="mono-md">2.5 kg</span>
+                  </div>
+                  <div class="flex flex-col gap-0.5">
+                    <span class="font-body text-body-sm text-on-surface-muted" data-design-text-token="body-sm">Tối thiểu (pHmin)</span>
+                    <span class="font-mono text-mono-md text-on-surface tabular-nums" data-design-text-token="mono-md">7.0</span>
+                  </div>
+                  <div class="flex flex-col gap-0.5">
+                    <span class="font-body text-body-sm text-on-surface-muted" data-design-text-token="body-sm">pH Hiện Tại</span>
+                    <span class="font-mono text-mono-md text-success tabular-nums" data-design-text-token="mono-md">7.4</span>
+                  </div>
+                </div>
+              </div>
+
+              <footer class="flex items-center justify-end pt-2 border-t border-outline-variant">
+                <button type="button" onclick="appendLog(&#39;CONTROL&#39;, &#39;PHB-9C44E821-0004&#39;, &#39;Đã mở cài đặt ngưỡng cân bằng pH&#39;)" class="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded bg-surface-card border border-outline text-on-surface hover:bg-surface-subtle transition-colors duration-state-change cursor-pointer">
+                  <span class="material-symbols-outlined text-body-md" aria-hidden="true">tune</span>
+                  <span class="font-label text-label-md" data-design-text-token="label-md">Cấu Hình pH</span>
+                </button>
+              </footer>
+            </article>
+
+            <!-- 4. Auto Feeder Card -->
+            <article data-component-id="card-action" data-component-type="card" data-component-variant="action" class="h-full bg-surface-card border border-outline-variant rounded-md p-5 shadow-sm flex flex-col justify-between gap-4">
+              <div class="flex flex-col gap-3">
+                <header class="flex items-start justify-between gap-3">
+                  <div class="flex flex-col gap-1">
+                    <div class="flex flex-wrap items-center gap-2">
+                      <h3 class="font-title text-title-md text-on-surface" data-design-text-token="title-md">Máy Cho Ăn Tự Động #1</h3>
+                      <span class="px-2 py-0.5 rounded bg-primary-container text-on-primary-container font-label text-label-sm" data-design-text-token="label-sm">AUTO_FEEDER</span>
+                    </div>
+                    <p class="font-mono text-mono-sm text-on-surface-muted tabular-nums" data-design-text-token="mono-sm">FDR-5E12A730-0005 · 192.168.1.45:9005</p>
+                  </div>
+                  <div class="flex items-center gap-1.5">
+                    <button type="button" onclick="openAuthModal(&#39;FDR-5E12A730-0005&#39;, &#39;192.168.1.45:9005&#39;)" title="Kết nối / Xác thực" aria-label="Kết nối hoặc xác thực Máy Cho Ăn Tự Động #1" class="inline-flex items-center justify-center w-8 h-8 rounded bg-surface-subtle text-on-surface-muted hover:text-on-surface hover:bg-outline-variant cursor-pointer">
+                      <span class="material-symbols-outlined text-body-lg" aria-hidden="true">lan</span>
+                    </button>
+                    <button type="button" onclick="appendLog(&#39;AUTH&#39;, &#39;FDR-5E12A730-0005&#39;, &#39;Đã mở hộp thoại đổi mật khẩu&#39;)" title="Đổi mật khẩu" aria-label="Đổi mật khẩu cho Máy Cho Ăn Tự Động #1" class="inline-flex items-center justify-center w-8 h-8 rounded bg-surface-subtle text-on-surface-muted hover:text-on-surface hover:bg-outline-variant cursor-pointer">
+                      <span class="material-symbols-outlined text-body-lg" aria-hidden="true">key</span>
+                    </button>
+                    <button type="button" onclick="filterLogsByDevice(&#39;FDR-5E12A730-0005&#39;)" title="Xem nhật ký" aria-label="Xem nhật ký của Máy Cho Ăn Tự Động #1" class="inline-flex items-center justify-center w-8 h-8 rounded bg-surface-subtle text-on-surface-muted hover:text-on-surface hover:bg-outline-variant cursor-pointer">
+                      <span class="material-symbols-outlined text-body-lg" aria-hidden="true">terminal</span>
+                    </button>
+                  </div>
+                </header>
+
+                <div class="flex items-center justify-between gap-3">
+                  <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-success-container text-on-success-container">
+                    <span class="w-1.5 h-1.5 rounded-full bg-success" aria-hidden="true"></span>
+                    <span class="font-label text-label-sm" data-design-text-token="label-sm">ĐÃ KẾT NỐI</span>
+                  </span>
+                  <div class="flex items-center gap-2">
+                    <span id="status-feeder" class="font-mono text-mono-sm text-success" data-design-text-token="mono-sm">BẬT</span>
+                    <button type="button" role="switch" aria-checked="true" aria-label="Bật hoặc tắt Máy Cho Ăn Tự Động #1" onclick="toggleDevicePower(this, &#39;status-feeder&#39;, &#39;FDR-5E12A730-0005&#39;)" class="relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent bg-success transition-colors duration-state-change">
+                      <span class="pointer-events-none inline-block h-5 w-5 transform rounded-full bg-surface-card shadow-sm transition-transform duration-state-change translate-x-5"></span>
+                    </button>
+                  </div>
+                </div>
+
+                <!-- Feeding Schedule List -->
+                <div class="bg-surface rounded p-3 border border-outline-variant flex flex-col gap-2">
+                  <div class="flex items-center justify-between">
+                    <span class="font-body text-body-sm text-on-surface-muted" data-design-text-token="body-sm">Lịch Cho Ăn Hàng Ngày</span>
+                    <span class="font-mono text-mono-sm text-on-surface-muted tabular-nums" data-design-text-token="mono-sm">3 / 8 khung giờ</span>
+                  </div>
+                  <div class="flex flex-wrap items-center gap-2">
+                    <span class="px-2.5 py-1 rounded bg-surface-card border border-outline-variant font-mono text-mono-sm text-on-surface tabular-nums" data-design-text-token="mono-sm">07:00 → 1.5 kg</span>
+                    <span class="px-2.5 py-1 rounded bg-surface-card border border-outline-variant font-mono text-mono-sm text-on-surface tabular-nums" data-design-text-token="mono-sm">12:00 → 1.0 kg</span>
+                    <span class="px-2.5 py-1 rounded bg-surface-card border border-outline-variant font-mono text-mono-sm text-on-surface tabular-nums" data-design-text-token="mono-sm">17:30 → 1.5 kg</span>
+                  </div>
+                </div>
+
+                <!-- Feed Now Quick Action -->
+                <div class="flex flex-wrap items-center justify-between gap-2 bg-primary-container/60 border border-teal-accent/30 rounded p-2.5">
+                  <div class="flex items-center gap-2">
+                    <label for="feed-wf-input" class="font-label text-label-sm text-on-primary-container" data-design-text-token="label-sm">Wf (kg)</label>
+                    <input id="feed-wf-input" type="number" step="0.5" value="1.0" min="0.1" class="w-20 rounded border-outline bg-surface-card font-mono text-mono-sm px-2 py-1">
+                    <button type="button" onclick="dispenseFeed()" class="inline-flex items-center gap-1 px-3 py-1.5 rounded bg-primary text-on-primary hover:bg-on-primary-container transition-colors duration-state-change cursor-pointer">
+                      <span class="font-label text-label-sm" data-design-text-token="label-sm">Cho Ăn Ngay</span>
+                    </button>
+                  </div>
+                  <span id="manual-feed-badge" class="px-2 py-0.5 rounded-full bg-surface-card border border-outline-variant font-mono text-mono-sm text-on-surface tabular-nums" data-design-text-token="mono-sm">2 lần hôm nay</span>
+                </div>
+              </div>
+
+              <footer class="flex items-center justify-end pt-2 border-t border-outline-variant">
+                <button type="button" onclick="appendLog(&#39;SCHEDULE&#39;, &#39;FDR-5E12A730-0005&#39;, &#39;Đã mở trình chỉnh sửa lịch cho ăn&#39;)" class="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded bg-surface-card border border-outline text-on-surface hover:bg-surface-subtle transition-colors duration-state-change cursor-pointer">
+                  <span class="material-symbols-outlined text-body-md" aria-hidden="true">calendar_clock</span>
+                  <span class="font-label text-label-md" data-design-text-token="label-md">Sửa Lịch</span>
+                </button>
+              </footer>
+            </article>
+
+          </div>
+        </section>
+
+        <!-- Collapsible Bottom Panel: Device Activity Logs -->
+        <section id="activity-logs-panel" aria-labelledby="logs-heading" class="bg-surface-card border border-outline-variant rounded-md shadow-sm overflow-hidden">
+          <div class="px-5 py-3 border-b border-outline-variant flex flex-wrap items-center justify-between gap-3">
+            <div class="flex items-center gap-2.5">
+              <span class="material-symbols-outlined text-primary text-title-md" aria-hidden="true">terminal</span>
+              <h2 id="logs-heading" class="font-title text-title-md text-on-surface" data-design-text-token="title-md">Nhật Ký Hoạt Động Thiết Bị</h2>
+            </div>
+            <div class="flex flex-wrap items-center gap-2.5">
+              <select id="log-device-filter" onchange="renderLogs()" aria-label="Lọc nhật ký theo thiết bị" class="rounded border-outline bg-surface font-mono text-mono-sm text-on-surface px-2.5 py-1.5">
+                <option value="ALL">Tất cả thiết bị</option>
+                <option value="SEN-POND-01">SEN-POND-01</option>
+                <option value="PMP-8B21C409-0002">PMP-8B21C409-0002</option>
+                <option value="AER-3D90F112-0003">AER-3D90F112-0003</option>
+                <option value="PHB-9C44E821-0004">PHB-9C44E821-0004</option>
+                <option value="FDR-5E12A730-0005">FDR-5E12A730-0005</option>
+              </select>
+              <button type="button" onclick="appendLog(&#39;SYSTEM&#39;, &#39;SYS-CTRL&#39;, &#39;Đã làm mới luồng nhật ký&#39;)" class="inline-flex items-center gap-1 px-3 py-1.5 rounded bg-surface-card border border-outline text-on-surface hover:bg-surface-subtle cursor-pointer">
+                <span class="material-symbols-outlined text-body-md" aria-hidden="true">refresh</span>
+                <span class="font-label text-label-sm" data-design-text-token="label-sm">Làm Mới</span>
+              </button>
+              <button type="button" onclick="toggleLogsPanel()" aria-expanded="true" id="logs-collapse-btn" class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded bg-surface-subtle text-on-surface-muted hover:text-on-surface cursor-pointer">
+                <span class="material-symbols-outlined text-body-md" aria-hidden="true">expand_more</span>
+                <span class="font-label text-label-sm" data-design-text-token="label-sm">Thu Gọn</span>
+              </button>
+            </div>
+          </div>
+          <div id="logs-body" class="bg-terminal-bg text-on-terminal p-4 font-mono text-mono-sm flex flex-col gap-2 max-h-56 overflow-y-auto">
+            <!-- Populated by script -->
+          </div>
+        </section>
+
+      </main>
+    </div>
+  </div>
+
+  <!-- UDP Device Scanner Modal -->
+  <dialog id="scanner-modal" data-component-id="modal-standard" data-component-type="modal" data-component-variant="standard" aria-labelledby="scanner-title" class="rounded-lg bg-surface-card text-on-surface-card border border-outline-variant shadow-xl p-0 w-full max-w-3xl backdrop:bg-ocean-navy/60">
+    <header class="flex items-start justify-between gap-4 px-6 py-4 border-b border-outline-variant">
+      <div class="flex flex-col gap-1">
+        <h2 id="scanner-title" class="font-title text-title-lg text-on-surface" data-design-text-token="title-lg">Quét Thiết Bị UDP</h2>
+        <p class="font-body text-body-sm text-on-surface-muted" data-design-text-token="body-sm">Dò tìm các bộ điều khiển AquaCare đang hoạt động qua cổng UDP 9100.</p>
+      </div>
+      <button type="button" onclick="document.getElementById(&#39;scanner-modal&#39;).close()" aria-label="Đóng hộp thoại" class="inline-flex items-center justify-center w-8 h-8 rounded text-on-surface-muted hover:text-on-surface hover:bg-surface-subtle cursor-pointer">
+        <span class="material-symbols-outlined text-title-md" aria-hidden="true">close</span>
+      </button>
+    </header>
+    <div class="p-6 flex flex-col gap-4">
+      <div class="flex items-center justify-between gap-3">
+        <span class="font-mono text-mono-sm text-on-surface-muted tabular-nums" data-design-text-token="mono-sm">Quảng bá UDP · 255.255.255.255:9100</span>
+        <button type="button" onclick="appendLog(&#39;SCAN&#39;, &#39;UDP-9100&#39;, &#39;Quét quảng bá hoàn tất: tìm thấy 2 thiết bị&#39;)" class="inline-flex items-center gap-1.5 px-4 py-2 rounded bg-primary text-on-primary cursor-pointer">
+          <span class="material-symbols-outlined text-body-lg" aria-hidden="true">radar</span>
+          <span class="font-label text-label-md" data-design-text-token="label-md">Quét Cổng 9100</span>
+        </button>
+      </div>
+      <div class="overflow-x-auto border border-outline-variant rounded-md">
+        <table class="w-full text-left border-collapse">
+          <thead>
+            <tr class="bg-surface border-b border-outline-variant">
+              <th class="py-2.5 px-3 font-label text-label-sm text-on-surface-muted uppercase" data-design-text-token="label-sm">Loại</th>
+              <th class="py-2.5 px-3 font-label text-label-sm text-on-surface-muted uppercase" data-design-text-token="label-sm">Mã Thiết Bị</th>
+              <th class="py-2.5 px-3 font-label text-label-sm text-on-surface-muted uppercase" data-design-text-token="label-sm">IP</th>
+              <th class="py-2.5 px-3 font-label text-label-sm text-on-surface-muted uppercase" data-design-text-token="label-sm">Cổng TCP</th>
+              <th class="py-2.5 px-3 font-label text-label-sm text-on-surface-muted uppercase" data-design-text-token="label-sm">Trạng Thái</th>
+              <th class="py-2.5 px-3 font-label text-label-sm text-on-surface-muted uppercase" data-design-text-token="label-sm">Tên Thiết Bị</th>
+              <th class="py-2.5 px-3 font-label text-label-sm text-on-surface-muted uppercase text-right" data-design-text-token="label-sm">Thao Tác</th>
+            </tr>
+          </thead>
+          <tbody class="divide-y divide-outline-variant">
+            <tr>
+              <td class="py-2.5 px-3"><span class="px-2 py-0.5 rounded bg-primary-container text-on-primary-container font-label text-label-sm" data-design-text-token="label-sm">WATER_PUMP</span></td>
+              <td class="py-2.5 px-3 font-mono text-mono-sm tabular-nums" data-design-text-token="mono-sm">PMP-7A11D204-0006</td>
+              <td class="py-2.5 px-3 font-mono text-mono-sm tabular-nums" data-design-text-token="mono-sm">192.168.1.46</td>
+              <td class="py-2.5 px-3 font-mono text-mono-sm tabular-nums" data-design-text-token="mono-sm">9006</td>
+              <td class="py-2.5 px-3 font-label text-label-sm text-success" data-design-text-token="label-sm">SẴN SÀNG</td>
+              <td class="py-2.5 px-3 font-body text-body-sm" data-design-text-token="body-sm">Máy Bơm Cấp #2</td>
+              <td class="py-2.5 px-3 text-right">
+                <button type="button" onclick="appendLog(&#39;SYSTEM&#39;, &#39;PMP-7A11D204-0006&#39;, &#39;Đã thêm thiết bị vào Ao A1&#39;); document.getElementById(&#39;scanner-modal&#39;).close()" class="px-3 py-1 rounded bg-primary text-on-primary font-label text-label-sm cursor-pointer">Thêm vào Ao</button>
+              </td>
+            </tr>
+            <tr>
+              <td class="py-2.5 px-3"><span class="px-2 py-0.5 rounded bg-primary-container text-on-primary-container font-label text-label-sm" data-design-text-token="label-sm">AERATOR</span></td>
+              <td class="py-2.5 px-3 font-mono text-mono-sm tabular-nums" data-design-text-token="mono-sm">AER-2C88B910-0007</td>
+              <td class="py-2.5 px-3 font-mono text-mono-sm tabular-nums" data-design-text-token="mono-sm">192.168.1.47</td>
+              <td class="py-2.5 px-3 font-mono text-mono-sm tabular-nums" data-design-text-token="mono-sm">9007</td>
+              <td class="py-2.5 px-3 font-label text-label-sm text-success" data-design-text-token="label-sm">SẴN SÀNG</td>
+              <td class="py-2.5 px-3 font-body text-body-sm" data-design-text-token="body-sm">Quạt Nước Bề Mặt #2</td>
+              <td class="py-2.5 px-3 text-right">
+                <button type="button" onclick="appendLog(&#39;SYSTEM&#39;, &#39;AER-2C88B910-0007&#39;, &#39;Đã thêm thiết bị vào Ao A1&#39;); document.getElementById(&#39;scanner-modal&#39;).close()" class="px-3 py-1 rounded bg-primary text-on-primary font-label text-label-sm cursor-pointer">Thêm vào Ao</button>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </dialog>
+
+  <!-- Connect & Authenticate Device Modal -->
+  <dialog id="auth-modal" data-component-id="modal-standard" data-component-type="modal" data-component-variant="standard" aria-labelledby="auth-title" class="rounded-lg bg-surface-card text-on-surface-card border border-outline-variant shadow-xl p-0 w-full max-w-xl backdrop:bg-ocean-navy/60">
+    <header class="flex items-start justify-between gap-4 px-6 py-4 border-b border-outline-variant">
+      <div class="flex flex-col gap-1">
+        <h2 id="auth-title" class="font-title text-title-lg text-on-surface" data-design-text-token="title-lg">Kết Nối &amp; Xác Thực Thiết Bị</h2>
+        <p class="font-body text-body-sm text-on-surface-muted" data-design-text-token="body-sm">Xác minh mật khẩu thiết bị để mở phiên điều khiển TCP trực tiếp.</p>
+      </div>
+      <button type="button" onclick="document.getElementById(&#39;auth-modal&#39;).close()" aria-label="Đóng hộp thoại" class="inline-flex items-center justify-center w-8 h-8 rounded text-on-surface-muted hover:text-on-surface hover:bg-surface-subtle cursor-pointer">
+        <span class="material-symbols-outlined text-title-md" aria-hidden="true">close</span>
+      </button>
+    </header>
+    <div class="p-6 flex flex-col gap-4">
+      <div class="grid grid-cols-2 gap-3 bg-surface rounded p-3 border border-outline-variant">
+        <div class="flex flex-col gap-0.5">
+          <span class="font-label text-label-sm text-on-surface-muted" data-design-text-token="label-sm">Mã Thiết Bị</span>
+          <span id="auth-dev-id" class="font-mono text-mono-sm text-on-surface tabular-nums" data-design-text-token="mono-sm">PMP-8B21C409-0002</span>
+        </div>
+        <div class="flex flex-col gap-0.5">
+          <span class="font-label text-label-sm text-on-surface-muted" data-design-text-token="label-sm">IP:Cổng</span>
+          <span id="auth-ip-port" class="font-mono text-mono-sm text-on-surface tabular-nums" data-design-text-token="mono-sm">192.168.1.42:9002</span>
+        </div>
+      </div>
+
+      <label class="flex flex-col gap-1.5">
+        <span class="font-label text-label-md text-on-surface" data-design-text-token="label-md">Mật Khẩu Thiết Bị</span>
+        <input id="auth-pass" type="password" value="aquacare-2026" class="rounded border-outline bg-surface-card font-mono text-mono-sm px-3 py-2">
+      </label>
+
+      <!-- Connection Lifecycle Indicator -->
+      <div class="flex flex-wrap items-center justify-between gap-2 px-3 py-2.5 rounded bg-surface border border-outline-variant">
+        <span id="step-conn" class="font-mono text-mono-sm text-success" data-design-text-token="mono-sm">1. ĐANG KẾT NỐI</span>
+        <span class="material-symbols-outlined text-body-md text-on-surface-muted" aria-hidden="true">arrow_forward</span>
+        <span id="step-auth" class="font-mono text-mono-sm text-warning" data-design-text-token="mono-sm">2. ĐANG XÁC THỰC</span>
+        <span class="material-symbols-outlined text-body-md text-on-surface-muted" aria-hidden="true">arrow_forward</span>
+        <span id="step-done" class="font-mono text-mono-sm text-on-surface-muted" data-design-text-token="mono-sm">3. ĐÃ KẾT NỐI</span>
+      </div>
+    </div>
+    <footer class="flex items-center justify-end gap-3 px-6 py-4 bg-surface border-t border-outline-variant">
+      <button type="button" onclick="document.getElementById(&#39;auth-modal&#39;).close()" class="px-4 py-2 rounded bg-surface-card border border-outline text-on-surface font-label text-label-md cursor-pointer">Hủy</button>
+      <button type="button" onclick="completeAuth()" class="px-4 py-2 rounded bg-primary text-on-primary font-label text-label-md cursor-pointer">Kết Nối</button>
+    </footer>
+  </dialog>
+
+  <script>
+    const logs = [
+      { ts: '2026-12-16 08:15:02', dev: 'SEN-POND-01', cat: 'SYSTEM', msg: 'Đã nhận gói đo: Độ mặn=20.4 ppt, O2=6.8 mg/L, pH=7.4' },
+      { ts: '2026-12-16 08:12:44', dev: 'PMP-8B21C409-0002', cat: 'AUTH', msg: 'Xác thực phiên TCP thành công qua mã phản hồi' },
+      { ts: '2026-12-16 08:10:15', dev: 'FDR-5E12A730-0005', cat: 'SCHEDULE', msg: 'Đã xếp lịch cho ăn tiếp theo: 12:00 -> 1.0 kg' },
+      { ts: '2026-12-16 08:05:30', dev: 'AER-3D90F112-0003', cat: 'CONTROL', msg: 'Đã xác nhận tốc độ quay 150 rpm (trạng thái: BẬT)' },
+      { ts: '2026-12-16 07:58:11', dev: 'PHB-9C44E821-0004', cat: 'CONTROL', msg: 'Đang ở chế độ chờ (pH hiện tại 7.4 >= pHmin 7.0)' }
+    ];
+
+    const ponds = {
+      'pond-a1': { title: 'Ao A1 — Tôm Thẻ Chân Trắng', id: 'PND-4A91B2C0-0001', loc: 'Khu Bắc - Phân khu 2', dims: '500 m² · sâu 1.8 m · 900 m³', sal: '20.4 ppt', o2: '6.8 mg/L', ph: '7.4' },
+      'pond-b2': { title: 'Ao B2 — Tôm Sú', id: 'PND-8F20C311-0002', loc: 'Khu Đông - Phân khu 1', dims: '650 m² · sâu 2.0 m · 1300 m³', sal: '24.8 ppt', o2: '6.6 mg/L', ph: '7.6' },
+      'pond-c1': { title: 'Ao C1 — Cá Chẽm', id: 'PND-1D74A908-0003', loc: 'Khu Nam - Phân khu 4', dims: '800 m² · sâu 2.4 m · 1920 m³', sal: '29.5 ppt', o2: '6.1 mg/L', ph: '7.8' }
+    };
+
+    let manualFeeds = 2;
+
+    function selectPond(key) {
+      const p = ponds[key];
+      if (!p) return;
+      document.getElementById('pond-title').textContent = p.title;
+      document.getElementById('pond-id').textContent = p.id;
+      document.getElementById('pond-location').textContent = p.loc;
+      document.getElementById('pond-dims').textContent = p.dims;
+      document.getElementById('kpi-salinity').textContent = p.sal;
+      document.getElementById('kpi-oxygen').textContent = p.o2;
+      document.getElementById('kpi-ph').textContent = p.ph;
+      document.querySelectorAll('.pond-nav-btn').forEach(btn => {
+        const active = btn.dataset.pond === key;
+        btn.classList.toggle('bg-ocean-navy-hover', active);
+        btn.classList.toggle('border-teal-accent/50', active);
+        btn.classList.toggle('border-transparent', !active);
+      });
+      appendLog('SYSTEM', p.id, 'Đã chuyển ngữ cảnh sang ' + p.title);
+    }
+
+    function toggleDevicePower(btn, labelId, devId) {
+      const isOn = btn.getAttribute('aria-checked') === 'true';
+      const next = !isOn;
+      btn.setAttribute('aria-checked', String(next));
+      btn.classList.toggle('bg-success', next);
+      btn.classList.toggle('bg-outline', !next);
+      const thumb = btn.querySelector('span');
+      thumb.classList.toggle('translate-x-5', next);
+      thumb.classList.toggle('translate-x-0', !next);
+      const lbl = document.getElementById(labelId);
+      lbl.textContent = next ? 'BẬT' : 'TẮT';
+      lbl.classList.toggle('text-success', next);
+      lbl.classList.toggle('text-on-surface-muted', !next);
+      appendLog('CONTROL', devId, 'Đã chuyển trạng thái nguồn sang ' + (next ? 'BẬT' : 'TẮT'));
+    }
+
+    function toggleInlineConfig(id) {
+      const el = document.getElementById(id);
+      el.hidden = !el.hidden;
+    }
+
+    function savePumpConfig() {
+      const v = document.getElementById('pump-v-input').value;
+      const t = document.getElementById('pump-t-input').value;
+      document.getElementById('pump-flow-val').textContent = v + ' m³/h';
+      document.getElementById('pump-dur-val').textContent = t + ' h';
+      document.getElementById('pump-config').hidden = true;
+      appendLog('CONTROL', 'PMP-8B21C409-0002', 'Đã cập nhật cấu hình bơm: V=' + v + ' m³/h, T=' + t + ' h');
+    }
+
+    function dispenseFeed() {
+      const wf = document.getElementById('feed-wf-input').value || '1.0';
+      manualFeeds += 1;
+      document.getElementById('manual-feed-badge').textContent = manualFeeds + ' lần hôm nay';
+      appendLog('CONTROL', 'FDR-5E12A730-0005', 'Đã cho ăn thủ công: Wf=' + wf + ' kg');
+    }
+
+    function openScannerModal() {
+      document.getElementById('scanner-modal').showModal();
+    }
+
+    function openAuthModal(devId, ipPort) {
+      document.getElementById('auth-dev-id').textContent = devId;
+      document.getElementById('auth-ip-port').textContent = ipPort;
+      document.getElementById('auth-modal').showModal();
+    }
+
+    function completeAuth() {
+      const devId = document.getElementById('auth-dev-id').textContent;
+      document.getElementById('step-auth').className = 'font-mono text-mono-sm text-success';
+      document.getElementById('step-done').className = 'font-mono text-mono-sm text-success';
+      appendLog('AUTH', devId, 'Đã xác thực thiết bị và thiết lập phiên TCP');
+      setTimeout(() => document.getElementById('auth-modal').close(), 350);
+    }
+
+    function filterLogsByDevice(devId) {
+      document.getElementById('log-device-filter').value = devId;
+      toggleLogsPanel(true);
+      renderLogs();
+    }
+
+    function toggleLogsPanel(forceOpen) {
+      const body = document.getElementById('logs-body');
+      const btn = document.getElementById('logs-collapse-btn');
+      const shouldOpen = forceOpen !== undefined ? forceOpen : body.hidden;
+      body.hidden = !shouldOpen;
+      btn.setAttribute('aria-expanded', String(shouldOpen));
+      btn.querySelector('span:last-child').textContent = shouldOpen ? 'Thu Gọn' : 'Mở Rộng';
+    }
+
+    function appendLog(cat, dev, msg) {
+      const now = new Date();
+      const pad = n => String(n).padStart(2, '0');
+      const ts = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())} ${pad(now.getHours())}:${pad(now.getMinutes())}:${pad(now.getSeconds())}`;
+      logs.unshift({ ts, dev, cat, msg });
+      renderLogs();
+    }
+
+    function renderLogs() {
+      const filter = document.getElementById('log-device-filter').value;
+      const container = document.getElementById('logs-body');
+      const filtered = filter === 'ALL' ? logs : logs.filter(l => l.dev === filter);
+      container.innerHTML = filtered.map(l => `
+        <div class="flex flex-wrap items-center gap-2.5 leading-relaxed">
+          <span class="text-ocean-navy-muted tabular-nums">[${l.ts}]</span>
+          <span class="text-teal-accent tabular-nums">${l.dev}</span>
+          <span class="px-1.5 py-0.5 rounded bg-ocean-navy-hover text-on-ocean-navy font-label text-label-sm">${l.cat}</span>
+          <span class="text-on-terminal">${l.msg}</span>
+        </div>
+      `).join('');
+    }
+
+    renderLogs();
+  </script>
+
+
+</body></html>
+
+<!-- UDP Device Scanner (Modal) -->
+<!DOCTYPE html><html lang="vi"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Quét Thiết Bị UDP — AquaCare Simulator</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'ocean-navy': '#0F1E2E',
+        'on-ocean-navy': '#F4F7FA',
+        'ocean-navy-hover': '#1A2E44',
+        'ocean-navy-border': '#233142',
+        'ocean-navy-muted': '#9EACC1',
+        'teal-accent': '#0EA5A4',
+        'primary': '#006A69',
+        'on-primary': '#FFFFFF',
+        'primary-container': '#E6F7F7',
+        'on-primary-container': '#003736',
+        'surface': '#F4F7FA',
+        'on-surface': '#0F1E2E',
+        'surface-card': '#FFFFFF',
+        'on-surface-card': '#0F1E2E',
+        'surface-subtle': '#EAF1F6',
+        'on-surface-muted': '#505F76',
+        'outline': '#CBD5E1',
+        'outline-variant': '#E2E8F0',
+        'success': '#0B815A',
+        'success-container': '#ECFDF5',
+        'on-success-container': '#003824',
+        'warning': '#9D6607',
+        'warning-container': '#FFFBEB',
+        'on-warning-container': '#472A00',
+        'error': '#CE3B3B',
+        'error-container': '#FEF2F2',
+        'on-error-container': '#68000A',
+        'terminal-bg': '#0B1622',
+        'on-terminal': '#D5E4FA',
+      },
+      borderRadius: {
+        'sm': '4px',
+        'DEFAULT': '8px',
+        'md': '12px',
+        'lg': '16px',
+        'xl': '24px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '16px',
+        'gutter-lg': '24px',
+        'gutter-xl': '32px',
+        'section': '32px',
+        'page-margin': '24px',
+      },
+      fontFamily: {
+        'display': ['"Plus Jakarta Sans"', 'sans-serif'],
+        'headline': ['"Plus Jakarta Sans"', 'sans-serif'],
+        'title': ['"Plus Jakarta Sans"', 'sans-serif'],
+        'body': ['"Inter"', 'sans-serif'],
+        'label': ['"Inter"', 'sans-serif'],
+        'mono': ['"JetBrains Mono"', 'monospace'],
+      },
+      fontSize: {
+        'display-sm': ['36px', { lineHeight: '44px', letterSpacing: '-0.5px', fontWeight: '700' }],
+        'display-sm-mobile': ['28px', { lineHeight: '36px', letterSpacing: '-0.25px', fontWeight: '700' }],
+        'headline-lg': ['24px', { lineHeight: '32px', letterSpacing: '-0.25px', fontWeight: '700' }],
+        'headline-md': ['20px', { lineHeight: '28px', letterSpacing: '-0.15px', fontWeight: '600' }],
+        'title-lg': ['18px', { lineHeight: '26px', letterSpacing: '0px', fontWeight: '600' }],
+        'title-md': ['16px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '600' }],
+        'title-sm': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '600' }],
+        'body-lg': ['16px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-sm': ['12px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '400' }],
+        'label-lg': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '600' }],
+        'label-md': ['12px', { lineHeight: '16px', letterSpacing: '0.1px', fontWeight: '600' }],
+        'label-sm': ['11px', { lineHeight: '14px', letterSpacing: '0.25px', fontWeight: '600' }],
+        'mono-lg': ['28px', { lineHeight: '34px', letterSpacing: '-0.5px', fontWeight: '700' }],
+        'mono-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '500' }],
+        'mono-sm': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '500' }],
+      },
+      transitionDuration: {
+        'state-change': '150ms',
+        'surface-enter': '220ms',
+        'surface-exit': '150ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+        'surface-exit': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+        'surface-exit': 'cubic-bezier(0.3, 0, 1, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@500;600;700&amp;family=Inter:wght@400;500;600&amp;family=JetBrains+Mono:wght@400;500;700&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>
+    .material-symbols-outlined, .material-symbols-rounded, .material-symbols-sharp, .material-icons {
+      display: inline-block; width: 1em; height: 1em; line-height: 1 !important;
+      box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle;
+    }
+    [hidden] { display: none !important; }
+  </style>
+</head>
+<body class="bg-surface text-on-surface font-body antialiased relative min-h-[1024px]" data-stitch-vh="min-h-[1024px]===min-h-screen">
+
+  <!-- Background Dashboard Shell (Dimmed Context) -->
+  <div class="min-h-[1024px] flex flex-col lg:flex-row opacity-40 pointer-events-none select-none" aria-hidden="true" data-stitch-vh="min-h-[1024px]===min-h-screen">
+    <aside class="w-full lg:w-[260px] shrink-0 bg-ocean-navy text-on-ocean-navy flex flex-col justify-between border-r border-ocean-navy-border min-h-[1024px]" data-stitch-vh="min-h-[1024px]===min-h-screen">
+      <div class="px-5 py-5 border-b border-ocean-navy-border flex flex-col gap-3">
+        <div class="flex items-center gap-3">
+          <div class="w-9 h-9 rounded bg-teal-accent/15 border border-teal-accent/40 flex items-center justify-center">
+            <span class="material-symbols-outlined text-teal-accent text-title-md">water</span>
+          </div>
+          <div class="flex flex-col">
+            <span class="font-headline text-title-md text-on-ocean-navy">AquaCare</span>
+            <span class="font-body text-body-sm text-ocean-navy-muted">Bộ Điều Khiển Ao</span>
+          </div>
+        </div>
+        <div class="flex items-center justify-between px-2.5 py-1.5 rounded bg-ocean-navy-hover border border-ocean-navy-border">
+          <span class="font-label text-label-sm text-ocean-navy-muted">MÃ ĐK</span>
+          <span class="font-mono text-mono-sm text-teal-accent">APP-7F3A9C12</span>
+        </div>
+      </div>
+    </aside>
+
+    <div class="flex-1 flex flex-col min-w-0">
+      <header class="bg-surface-card border-b border-outline-variant px-6 py-4">
+        <h1 class="font-headline text-headline-lg text-on-surface">Ao A1 — Tôm Thẻ Chân Trắng</h1>
+        <p class="font-mono text-mono-sm text-on-surface-muted">PND-4A91B2C0-0001 · Khu Bắc - Phân khu 2</p>
+      </header>
+      <main class="p-6 grid grid-cols-1 md:grid-cols-3 gap-4">
+        <div class="bg-surface-card border border-outline-variant rounded-md p-5 h-32"></div>
+        <div class="bg-surface-card border border-outline-variant rounded-md p-5 h-32"></div>
+        <div class="bg-surface-card border border-outline-variant rounded-md p-5 h-32"></div>
+      </main>
+    </div>
+  </div>
+
+  <!-- Modal Backdrop & Active UDP Device Scanner Modal -->
+  <div class="fixed inset-0 z-50 bg-ocean-navy/60 flex items-center justify-center p-6">
+    <section role="dialog" aria-modal="true" aria-labelledby="udp-scanner-title" class="bg-surface-card text-on-surface-card border border-outline-variant rounded-lg shadow-xl w-full max-w-4xl overflow-hidden flex flex-col">
+      <header class="flex items-start justify-between gap-4 px-6 py-5 border-b border-outline-variant">
+        <div class="flex flex-col gap-1">
+          <div class="flex items-center gap-2.5">
+            <span class="material-symbols-outlined text-primary text-title-lg" aria-hidden="true">radar</span>
+            <h2 id="udp-scanner-title" class="font-headline text-headline-md text-on-surface" data-design-text-token="headline-md">Quét Thiết Bị UDP</h2>
+          </div>
+          <p class="font-body text-body-sm text-on-surface-muted" data-design-text-token="body-sm">Dò tìm các thiết bị mô phỏng IoT AquaCare đang phát quảng bá trên mạng nội bộ qua cổng UDP 9100.</p>
+        </div>
+        <button type="button" aria-label="Đóng hộp thoại" class="inline-flex items-center justify-center w-8 h-8 rounded text-on-surface-muted hover:text-on-surface hover:bg-surface-subtle cursor-pointer">
+          <span class="material-symbols-outlined text-title-md" aria-hidden="true">close</span>
+        </button>
+      </header>
+
+      <div class="p-6 flex flex-col gap-5">
+        <!-- Scan Control Bar -->
+        <div class="flex flex-wrap items-center justify-between gap-4 bg-surface rounded-md p-4 border border-outline-variant">
+          <div class="flex flex-wrap items-center gap-4">
+            <div class="flex items-center gap-2">
+              <span class="font-label text-label-sm text-on-surface-muted uppercase" data-design-text-token="label-sm">Cổng UDP</span>
+              <span class="px-2.5 py-1 rounded bg-surface-card border border-outline-variant font-mono text-mono-sm text-on-surface tabular-nums" data-design-text-token="mono-sm">9100</span>
+            </div>
+            <div class="flex items-center gap-2">
+              <span class="w-2 h-2 rounded-full bg-success" aria-hidden="true"></span>
+              <span class="font-body text-body-sm text-on-surface" data-design-text-token="body-sm">Đã tìm thấy 4 thiết bị trên dải 192.168.1.0/24</span>
+            </div>
+          </div>
+
+          <button type="button" class="inline-flex items-center gap-2 px-4 py-2 rounded bg-primary text-on-primary hover:bg-on-primary-container transition-colors duration-state-change cursor-pointer">
+            <span class="material-symbols-outlined text-body-lg" aria-hidden="true">radar</span>
+            <span class="font-label text-label-md" data-design-text-token="label-md">Quét Cổng 9100</span>
+          </button>
+        </div>
+
+        <!-- Discovered Devices Table -->
+        <div data-component-id="table-standard" data-component-type="table" data-component-variant="standard" class="w-full overflow-x-auto border border-outline-variant rounded-md">
+          <table class="w-full text-left border-collapse">
+            <thead>
+              <tr class="bg-surface border-b border-outline-variant">
+                <th scope="col" class="py-3 px-4"><span class="font-label text-label-sm text-on-surface-muted uppercase" data-design-text-token="label-sm">Loại</span></th>
+                <th scope="col" class="py-3 px-4"><span class="font-label text-label-sm text-on-surface-muted uppercase" data-design-text-token="label-sm">Mã Thiết Bị</span></th>
+                <th scope="col" class="py-3 px-4"><span class="font-label text-label-sm text-on-surface-muted uppercase" data-design-text-token="label-sm">IP</span></th>
+                <th scope="col" class="py-3 px-4"><span class="font-label text-label-sm text-on-surface-muted uppercase" data-design-text-token="label-sm">Cổng TCP</span></th>
+                <th scope="col" class="py-3 px-4"><span class="font-label text-label-sm text-on-surface-muted uppercase" data-design-text-token="label-sm">Trạng Thái</span></th>
+                <th scope="col" class="py-3 px-4"><span class="font-label text-label-sm text-on-surface-muted uppercase" data-design-text-token="label-sm">Tên Thiết Bị</span></th>
+                <th scope="col" class="py-3 px-4 text-right"><span class="font-label text-label-sm text-on-surface-muted uppercase" data-design-text-token="label-sm">Thao Tác</span></th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-outline-variant">
+              <tr class="hover:bg-surface-subtle transition-colors duration-state-change">
+                <td class="py-3 px-4"><span class="px-2 py-0.5 rounded bg-primary-container text-on-primary-container font-label text-label-sm" data-design-text-token="label-sm">WATER_PUMP</span></td>
+                <td class="py-3 px-4"><span class="font-mono text-mono-sm text-on-surface tabular-nums" data-design-text-token="mono-sm">PMP-7A11D204-0006</span></td>
+                <td class="py-3 px-4"><span class="font-mono text-mono-sm text-on-surface tabular-nums" data-design-text-token="mono-sm">192.168.1.46</span></td>
+                <td class="py-3 px-4"><span class="font-mono text-mono-sm text-on-surface tabular-nums" data-design-text-token="mono-sm">9006</span></td>
+                <td class="py-3 px-4"><span class="px-2 py-0.5 rounded-full bg-success-container text-on-success-container font-label text-label-sm" data-design-text-token="label-sm">SẴN SÀNG</span></td>
+                <td class="py-3 px-4"><span class="font-body text-body-md text-on-surface" data-design-text-token="body-md">Máy Bơm Cấp #2</span></td>
+                <td class="py-3 px-4 text-right">
+                  <button type="button" class="px-3 py-1.5 rounded bg-primary text-on-primary hover:bg-on-primary-container font-label text-label-sm cursor-pointer"><span data-design-text-token="label-sm">Thêm vào Ao</span></button>
+                </td>
+              </tr>
+              <tr class="hover:bg-surface-subtle transition-colors duration-state-change">
+                <td class="py-3 px-4"><span class="px-2 py-0.5 rounded bg-primary-container text-on-primary-container font-label text-label-sm" data-design-text-token="label-sm">AERATOR</span></td>
+                <td class="py-3 px-4"><span class="font-mono text-mono-sm text-on-surface tabular-nums" data-design-text-token="mono-sm">AER-2C88B910-0007</span></td>
+                <td class="py-3 px-4"><span class="font-mono text-mono-sm text-on-surface tabular-nums" data-design-text-token="mono-sm">192.168.1.47</span></td>
+                <td class="py-3 px-4"><span class="font-mono text-mono-sm text-on-surface tabular-nums" data-design-text-token="mono-sm">9007</span></td>
+                <td class="py-3 px-4"><span class="px-2 py-0.5 rounded-full bg-success-container text-on-success-container font-label text-label-sm" data-design-text-token="label-sm">SẴN SÀNG</span></td>
+                <td class="py-3 px-4"><span class="font-body text-body-md text-on-surface" data-design-text-token="body-md">Quạt Nước Bề Mặt #2</span></td>
+                <td class="py-3 px-4 text-right">
+                  <button type="button" class="px-3 py-1.5 rounded bg-primary text-on-primary hover:bg-on-primary-container font-label text-label-sm cursor-pointer"><span data-design-text-token="label-sm">Thêm vào Ao</span></button>
+                </td>
+              </tr>
+              <tr class="hover:bg-surface-subtle transition-colors duration-state-change">
+                <td class="py-3 px-4"><span class="px-2 py-0.5 rounded bg-primary-container text-on-primary-container font-label text-label-sm" data-design-text-token="label-sm">AUTO_FEEDER</span></td>
+                <td class="py-3 px-4"><span class="font-mono text-mono-sm text-on-surface tabular-nums" data-design-text-token="mono-sm">FDR-9F02C418-0008</span></td>
+                <td class="py-3 px-4"><span class="font-mono text-mono-sm text-on-surface tabular-nums" data-design-text-token="mono-sm">192.168.1.48</span></td>
+                <td class="py-3 px-4"><span class="font-mono text-mono-sm text-on-surface tabular-nums" data-design-text-token="mono-sm">9008</span></td>
+                <td class="py-3 px-4"><span class="px-2 py-0.5 rounded-full bg-warning-container text-on-warning-container font-label text-label-sm" data-design-text-token="label-sm">CHƯA GHÉP NỐI</span></td>
+                <td class="py-3 px-4"><span class="font-body text-body-md text-on-surface" data-design-text-token="body-md">Máy Cho Ăn Phễu #2</span></td>
+                <td class="py-3 px-4 text-right">
+                  <button type="button" class="px-3 py-1.5 rounded bg-primary text-on-primary hover:bg-on-primary-container font-label text-label-sm cursor-pointer"><span data-design-text-token="label-sm">Thêm vào Ao</span></button>
+                </td>
+              </tr>
+              <tr class="hover:bg-surface-subtle transition-colors duration-state-change">
+                <td class="py-3 px-4"><span class="px-2 py-0.5 rounded bg-surface-subtle text-on-surface-muted font-label text-label-sm" data-design-text-token="label-sm">ENV_SENSOR</span></td>
+                <td class="py-3 px-4"><span class="font-mono text-mono-sm text-on-surface tabular-nums" data-design-text-token="mono-sm">SEN-POND-02</span></td>
+                <td class="py-3 px-4"><span class="font-mono text-mono-sm text-on-surface tabular-nums" data-design-text-token="mono-sm">192.168.1.49</span></td>
+                <td class="py-3 px-4"><span class="font-mono text-mono-sm text-on-surface tabular-nums" data-design-text-token="mono-sm">9009</span></td>
+                <td class="py-3 px-4"><span class="px-2 py-0.5 rounded-full bg-surface-subtle text-on-surface-muted font-label text-label-sm" data-design-text-token="label-sm">ĐÃ GÁN</span></td>
+                <td class="py-3 px-4"><span class="font-body text-body-md text-on-surface" data-design-text-token="body-md">Cảm Biến Đa Chỉ Tiêu B2</span></td>
+                <td class="py-3 px-4 text-right">
+                  <button type="button" disabled class="px-3 py-1.5 rounded bg-outline-variant text-on-surface-muted font-label text-label-sm cursor-not-allowed"><span data-design-text-token="label-sm">Đã Gán</span></button>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <footer class="flex items-center justify-end gap-3 px-6 py-4 bg-surface border-t border-outline-variant">
+        <button type="button" class="px-4 py-2 rounded bg-surface-card border border-outline text-on-surface hover:bg-surface-subtle font-label text-label-md cursor-pointer">
+          <span data-design-text-token="label-md">Đóng</span>
+        </button>
+      </footer>
+    </section>
+  </div>
+
+
+
+</body></html>
+
+<!-- Connect & Authenticate Device (Modal) -->
+<!DOCTYPE html><html lang="vi"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Kết Nối &amp; Xác Thực Thiết Bị — AquaCare Simulator</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'ocean-navy': '#0F1E2E',
+        'on-ocean-navy': '#F4F7FA',
+        'ocean-navy-hover': '#1A2E44',
+        'ocean-navy-border': '#233142',
+        'ocean-navy-muted': '#9EACC1',
+        'teal-accent': '#0EA5A4',
+        'primary': '#006A69',
+        'on-primary': '#FFFFFF',
+        'primary-container': '#E6F7F7',
+        'on-primary-container': '#003736',
+        'surface': '#F4F7FA',
+        'on-surface': '#0F1E2E',
+        'surface-card': '#FFFFFF',
+        'on-surface-card': '#0F1E2E',
+        'surface-subtle': '#EAF1F6',
+        'on-surface-muted': '#505F76',
+        'outline': '#CBD5E1',
+        'outline-variant': '#E2E8F0',
+        'success': '#0B815A',
+        'success-container': '#ECFDF5',
+        'on-success-container': '#003824',
+        'warning': '#9D6607',
+        'warning-container': '#FFFBEB',
+        'on-warning-container': '#472A00',
+        'error': '#CE3B3B',
+        'error-container': '#FEF2F2',
+        'on-error-container': '#68000A',
+        'terminal-bg': '#0B1622',
+        'on-terminal': '#D5E4FA',
+      },
+      borderRadius: {
+        'sm': '4px',
+        'DEFAULT': '8px',
+        'md': '12px',
+        'lg': '16px',
+        'xl': '24px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '16px',
+        'gutter-lg': '24px',
+        'gutter-xl': '32px',
+        'section': '32px',
+        'page-margin': '24px',
+      },
+      fontFamily: {
+        'display': ['"Plus Jakarta Sans"', 'sans-serif'],
+        'headline': ['"Plus Jakarta Sans"', 'sans-serif'],
+        'title': ['"Plus Jakarta Sans"', 'sans-serif'],
+        'body': ['"Inter"', 'sans-serif'],
+        'label': ['"Inter"', 'sans-serif'],
+        'mono': ['"JetBrains Mono"', 'monospace'],
+      },
+      fontSize: {
+        'display-sm': ['36px', { lineHeight: '44px', letterSpacing: '-0.5px', fontWeight: '700' }],
+        'display-sm-mobile': ['28px', { lineHeight: '36px', letterSpacing: '-0.25px', fontWeight: '700' }],
+        'headline-lg': ['24px', { lineHeight: '32px', letterSpacing: '-0.25px', fontWeight: '700' }],
+        'headline-md': ['20px', { lineHeight: '28px', letterSpacing: '-0.15px', fontWeight: '600' }],
+        'title-lg': ['18px', { lineHeight: '26px', letterSpacing: '0px', fontWeight: '600' }],
+        'title-md': ['16px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '600' }],
+        'title-sm': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '600' }],
+        'body-lg': ['16px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-sm': ['12px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '400' }],
+        'label-lg': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '600' }],
+        'label-md': ['12px', { lineHeight: '16px', letterSpacing: '0.1px', fontWeight: '600' }],
+        'label-sm': ['11px', { lineHeight: '14px', letterSpacing: '0.25px', fontWeight: '600' }],
+        'mono-lg': ['28px', { lineHeight: '34px', letterSpacing: '-0.5px', fontWeight: '700' }],
+        'mono-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '500' }],
+        'mono-sm': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '500' }],
+      },
+      transitionDuration: {
+        'state-change': '150ms',
+        'surface-enter': '220ms',
+        'surface-exit': '150ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+        'surface-exit': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+        'surface-exit': 'cubic-bezier(0.3, 0, 1, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@500;600;700&amp;family=Inter:wght@400;500;600&amp;family=JetBrains+Mono:wght@400;500;700&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>
+    .material-symbols-outlined, .material-symbols-rounded, .material-symbols-sharp, .material-icons {
+      display: inline-block; width: 1em; height: 1em; line-height: 1 !important;
+      box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle;
+    }
+    [hidden] { display: none !important; }
+  </style>
+</head>
+<body class="bg-surface text-on-surface font-body antialiased relative min-h-[1024px]" data-stitch-vh="min-h-[1024px]===min-h-screen">
+
+  <!-- Background Dashboard Shell (Dimmed Context) -->
+  <div class="min-h-[1024px] flex flex-col lg:flex-row opacity-40 pointer-events-none select-none" aria-hidden="true" data-stitch-vh="min-h-[1024px]===min-h-screen">
+    <aside class="w-full lg:w-[260px] shrink-0 bg-ocean-navy text-on-ocean-navy flex flex-col justify-between border-r border-ocean-navy-border min-h-[1024px]" data-stitch-vh="min-h-[1024px]===min-h-screen">
+      <div class="px-5 py-5 border-b border-ocean-navy-border flex flex-col gap-3">
+        <div class="flex items-center gap-3">
+          <div class="w-9 h-9 rounded bg-teal-accent/15 border border-teal-accent/40 flex items-center justify-center">
+            <span class="material-symbols-outlined text-teal-accent text-title-md">water</span>
+          </div>
+          <div class="flex flex-col">
+            <span class="font-headline text-title-md text-on-ocean-navy">AquaCare</span>
+            <span class="font-body text-body-sm text-ocean-navy-muted">Bộ Điều Khiển Ao</span>
+          </div>
+        </div>
+        <div class="flex items-center justify-between px-2.5 py-1.5 rounded bg-ocean-navy-hover border border-ocean-navy-border">
+          <span class="font-label text-label-sm text-ocean-navy-muted">MÃ ĐK</span>
+          <span class="font-mono text-mono-sm text-teal-accent">APP-7F3A9C12</span>
+        </div>
+      </div>
+    </aside>
+
+    <div class="flex-1 flex flex-col min-w-0">
+      <header class="bg-surface-card border-b border-outline-variant px-6 py-4">
+        <h1 class="font-headline text-headline-lg text-on-surface">Ao A1 — Tôm Thẻ Chân Trắng</h1>
+        <p class="font-mono text-mono-sm text-on-surface-muted">PND-4A91B2C0-0001 · Khu Bắc - Phân khu 2</p>
+      </header>
+      <main class="p-6 grid grid-cols-1 md:grid-cols-3 gap-4">
+        <div class="bg-surface-card border border-outline-variant rounded-md p-5 h-32"></div>
+        <div class="bg-surface-card border border-outline-variant rounded-md p-5 h-32"></div>
+        <div class="bg-surface-card border border-outline-variant rounded-md p-5 h-32"></div>
+      </main>
+    </div>
+  </div>
+
+  <!-- Modal Backdrop & Active Connect & Authenticate Device Modal -->
+  <div class="fixed inset-0 z-50 bg-ocean-navy/60 flex items-center justify-center p-6">
+    <section role="dialog" aria-modal="true" aria-labelledby="connect-auth-title" class="bg-surface-card text-on-surface-card border border-outline-variant rounded-lg shadow-xl w-full max-w-xl overflow-hidden flex flex-col">
+      <header class="flex items-start justify-between gap-4 px-6 py-5 border-b border-outline-variant">
+        <div class="flex flex-col gap-1">
+          <div class="flex items-center gap-2.5">
+            <span class="material-symbols-outlined text-primary text-title-lg" aria-hidden="true">verified_user</span>
+            <h2 id="connect-auth-title" class="font-headline text-headline-md text-on-surface" data-design-text-token="headline-md">Kết Nối &amp; Xác Thực Thiết Bị</h2>
+          </div>
+          <p class="font-body text-body-sm text-on-surface-muted" data-design-text-token="body-sm">Thiết lập phiên điều khiển TCP đã xác thực với thiết bị chấp hành đã chọn.</p>
+        </div>
+        <button type="button" aria-label="Đóng hộp thoại" class="inline-flex items-center justify-center w-8 h-8 rounded text-on-surface-muted hover:text-on-surface hover:bg-surface-subtle cursor-pointer">
+          <span class="material-symbols-outlined text-title-md" aria-hidden="true">close</span>
+        </button>
+      </header>
+
+      <div class="p-6 flex flex-col gap-5">
+        <!-- Device Endpoint Summary -->
+        <div class="grid grid-cols-2 gap-4 bg-surface rounded-md p-4 border border-outline-variant">
+          <div class="flex flex-col gap-1">
+            <span class="font-label text-label-sm text-on-surface-muted uppercase" data-design-text-token="label-sm">Mã Thiết Bị</span>
+            <span class="font-mono text-mono-md text-on-surface tabular-nums" data-design-text-token="mono-md">PMP-8B21C409-0002</span>
+          </div>
+          <div class="flex flex-col gap-1">
+            <span class="font-label text-label-sm text-on-surface-muted uppercase" data-design-text-token="label-sm">IP:Cổng</span>
+            <span class="font-mono text-mono-md text-on-surface tabular-nums" data-design-text-token="mono-md">192.168.1.42:9002</span>
+          </div>
+        </div>
+
+        <!-- Password Input -->
+        <div class="flex flex-col gap-1.5">
+          <label for="device-password-input" class="font-label text-label-md text-on-surface" data-design-text-token="label-md">Mật Khẩu Truy Cập Thiết Bị</label>
+          <div class="relative flex items-center">
+            <input id="device-password-input" type="password" value="aquacare-pond-a1" class="w-full rounded border-outline bg-surface-card font-mono text-mono-md text-on-surface px-3.5 py-2.5 pr-10 focus:border-teal-accent focus:ring-teal-accent">
+            <button type="button" aria-label="Hiện mật khẩu" class="absolute right-2.5 text-on-surface-muted hover:text-on-surface cursor-pointer">
+              <span class="material-symbols-outlined text-title-md" aria-hidden="true">visibility</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Connection Lifecycle State Indicator -->
+        <div class="flex flex-col gap-2">
+          <span class="font-label text-label-sm text-on-surface-muted uppercase" data-design-text-token="label-sm">Tiến Trình Kết Nối</span>
+          <div class="flex flex-wrap items-center justify-between gap-2 bg-surface rounded-md p-3 border border-outline-variant">
+            <div class="flex items-center gap-1.5 px-3 py-2 rounded bg-success-container text-on-success-container">
+              <span class="material-symbols-outlined text-body-md" aria-hidden="true">check_circle</span>
+              <span class="font-mono text-mono-sm" data-design-text-token="mono-sm">ĐANG KẾT NỐI</span>
+            </div>
+            <span class="material-symbols-outlined text-body-md text-on-surface-muted" aria-hidden="true">arrow_forward</span>
+            <div class="flex items-center gap-1.5 px-3 py-2 rounded bg-warning-container text-on-warning-container border border-warning/30">
+              <span class="material-symbols-outlined text-body-md" aria-hidden="true">sync</span>
+              <span class="font-mono text-mono-sm" data-design-text-token="mono-sm">ĐANG XÁC THỰC</span>
+            </div>
+            <span class="material-symbols-outlined text-body-md text-on-surface-muted" aria-hidden="true">arrow_forward</span>
+            <div class="flex items-center gap-1.5 px-3 py-2 rounded bg-surface-card text-on-surface-muted border border-outline-variant">
+              <span class="material-symbols-outlined text-body-md" aria-hidden="true">radio_button_unchecked</span>
+              <span class="font-mono text-mono-sm" data-design-text-token="mono-sm">ĐÃ KẾT NỐI</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <footer class="flex items-center justify-end gap-3 px-6 py-4 bg-surface border-t border-outline-variant">
+        <button type="button" class="px-4 py-2 rounded bg-surface-card border border-outline text-on-surface hover:bg-surface-subtle font-label text-label-md cursor-pointer">
+          <span data-design-text-token="label-md">Hủy</span>
+        </button>
+        <button type="button" class="inline-flex items-center gap-2 px-4 py-2 rounded bg-primary text-on-primary hover:bg-on-primary-container font-label text-label-md cursor-pointer">
+          <span class="material-symbols-outlined text-body-lg" aria-hidden="true">lock_open</span>
+          <span data-design-text-token="label-md">Kết Nối</span>
+        </button>
+      </footer>
+    </section>
+  </div>
+
+
+
+</body></html>
+
+<!-- Thêm / Sửa Ao Nuôi (Modal) -->
+<!DOCTYPE html><html lang="vi"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Thêm / Sửa Ao Nuôi — AquaCare Simulator</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'ocean-navy': '#0F1E2E',
+        'on-ocean-navy': '#F4F7FA',
+        'ocean-navy-hover': '#1A2E44',
+        'ocean-navy-border': '#233142',
+        'ocean-navy-muted': '#9EACC1',
+        'teal-accent': '#0EA5A4',
+        'primary': '#006A69',
+        'on-primary': '#FFFFFF',
+        'primary-container': '#E6F7F7',
+        'on-primary-container': '#003736',
+        'surface': '#F4F7FA',
+        'on-surface': '#0F1E2E',
+        'surface-card': '#FFFFFF',
+        'on-surface-card': '#0F1E2E',
+        'surface-subtle': '#EAF1F6',
+        'on-surface-muted': '#505F76',
+        'outline': '#CBD5E1',
+        'outline-variant': '#E2E8F0',
+        'success': '#0B815A',
+        'success-container': '#ECFDF5',
+        'on-success-container': '#003824',
+        'warning': '#9D6607',
+        'warning-container': '#FFFBEB',
+        'on-warning-container': '#472A00',
+        'error': '#CE3B3B',
+        'error-container': '#FEF2F2',
+        'on-error-container': '#68000A',
+        'terminal-bg': '#0B1622',
+        'on-terminal': '#D5E4FA',
+      },
+      borderRadius: {
+        'sm': '4px',
+        'DEFAULT': '8px',
+        'md': '12px',
+        'lg': '16px',
+        'xl': '24px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '16px',
+        'gutter-lg': '24px',
+        'gutter-xl': '32px',
+        'section': '32px',
+        'page-margin': '24px',
+      },
+      fontFamily: {
+        'display': ['"Plus Jakarta Sans"', 'sans-serif'],
+        'headline': ['"Plus Jakarta Sans"', 'sans-serif'],
+        'title': ['"Plus Jakarta Sans"', 'sans-serif'],
+        'body': ['"Inter"', 'sans-serif'],
+        'label': ['"Inter"', 'sans-serif'],
+        'mono': ['"JetBrains Mono"', 'monospace'],
+      },
+      fontSize: {
+        'display-sm': ['36px', { lineHeight: '44px', letterSpacing: '-0.5px', fontWeight: '700' }],
+        'display-sm-mobile': ['28px', { lineHeight: '36px', letterSpacing: '-0.25px', fontWeight: '700' }],
+        'headline-lg': ['24px', { lineHeight: '32px', letterSpacing: '-0.25px', fontWeight: '700' }],
+        'headline-md': ['20px', { lineHeight: '28px', letterSpacing: '-0.15px', fontWeight: '600' }],
+        'title-lg': ['18px', { lineHeight: '26px', letterSpacing: '0px', fontWeight: '600' }],
+        'title-md': ['16px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '600' }],
+        'title-sm': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '600' }],
+        'body-lg': ['16px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-sm': ['12px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '400' }],
+        'label-lg': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '600' }],
+        'label-md': ['12px', { lineHeight: '16px', letterSpacing: '0.1px', fontWeight: '600' }],
+        'label-sm': ['11px', { lineHeight: '14px', letterSpacing: '0.25px', fontWeight: '600' }],
+        'mono-lg': ['28px', { lineHeight: '34px', letterSpacing: '-0.5px', fontWeight: '700' }],
+        'mono-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '500' }],
+        'mono-sm': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '500' }],
+      },
+      transitionDuration: {
+        'state-change': '150ms',
+        'surface-enter': '220ms',
+        'surface-exit': '150ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+        'surface-exit': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+        'surface-exit': 'cubic-bezier(0.3, 0, 1, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@500;600;700&amp;family=Inter:wght@400;500;600&amp;family=JetBrains+Mono:wght@400;500;700&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>
+    .material-symbols-outlined, .material-symbols-rounded, .material-symbols-sharp, .material-icons {
+      display: inline-block; width: 1em; height: 1em; line-height: 1 !important;
+      box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle;
+    }
+    [hidden] { display: none !important; }
+  </style>
+</head>
+<body class="bg-surface text-on-surface font-body antialiased relative min-h-[1024px]" data-stitch-vh="min-h-[1024px]===min-h-screen">
+
+  <!-- Background Dashboard Shell (Dimmed Context) -->
+  <div class="min-h-[1024px] flex flex-col lg:flex-row opacity-40 pointer-events-none select-none" aria-hidden="true" data-stitch-vh="min-h-[1024px]===min-h-screen">
+    <aside class="w-full lg:w-[260px] shrink-0 bg-ocean-navy text-on-ocean-navy flex flex-col justify-between border-r border-ocean-navy-border min-h-[1024px]" data-stitch-vh="min-h-[1024px]===min-h-screen">
+      <div class="px-5 py-5 border-b border-ocean-navy-border flex flex-col gap-3">
+        <div class="flex items-center gap-3">
+          <div class="w-9 h-9 rounded bg-teal-accent/15 border border-teal-accent/40 flex items-center justify-center">
+            <span class="material-symbols-outlined text-teal-accent text-title-md">water</span>
+          </div>
+          <div class="flex flex-col">
+            <span class="font-headline text-title-md text-on-ocean-navy">AquaCare</span>
+            <span class="font-body text-body-sm text-ocean-navy-muted">Bộ Điều Khiển Ao</span>
+          </div>
+        </div>
+        <div class="flex items-center justify-between px-2.5 py-1.5 rounded bg-ocean-navy-hover border border-ocean-navy-border">
+          <span class="font-label text-label-sm text-ocean-navy-muted">MÃ ĐK</span>
+          <span class="font-mono text-mono-sm text-teal-accent">APP-7F3A9C12</span>
+        </div>
+      </div>
+    </aside>
+
+    <div class="flex-1 flex flex-col min-w-0">
+      <header class="bg-surface-card border-b border-outline-variant px-6 py-4">
+        <h1 class="font-headline text-headline-lg text-on-surface">Ao A1 — Tôm Thẻ Chân Trắng</h1>
+        <p class="font-mono text-mono-sm text-on-surface-muted">PND-4A91B2C0-0001 · Khu Bắc - Phân khu 2</p>
+      </header>
+      <main class="p-6 grid grid-cols-1 md:grid-cols-3 gap-4">
+        <div class="bg-surface-card border border-outline-variant rounded-md p-5 h-32"></div>
+        <div class="bg-surface-card border border-outline-variant rounded-md p-5 h-32"></div>
+        <div class="bg-surface-card border border-outline-variant rounded-md p-5 h-32"></div>
+      </main>
+    </div>
+  </div>
+
+  <!-- Modal Backdrop & Active Pond Editor Modal -->
+  <div class="fixed inset-0 z-50 bg-ocean-navy/60 flex items-center justify-center p-6">
+    <section role="dialog" aria-modal="true" aria-labelledby="pond-editor-title" class="bg-surface-card text-on-surface-card border border-outline-variant rounded-lg shadow-xl w-full max-w-2xl overflow-hidden flex flex-col">
+      <header class="flex items-start justify-between gap-4 px-6 py-5 border-b border-outline-variant">
+        <div class="flex flex-col gap-1">
+          <div class="flex items-center gap-2.5">
+            <span class="material-symbols-outlined text-primary text-title-lg" aria-hidden="true">edit_square</span>
+            <h2 id="pond-editor-title" class="font-headline text-headline-md text-on-surface" data-design-text-token="headline-md">Chỉnh Sửa Thông Tin Ao Nuôi</h2>
+          </div>
+          <p class="font-body text-body-sm text-on-surface-muted" data-design-text-token="body-sm">Cập nhật thông số vật lý và ngưỡng môi trường mục tiêu cho ao nuôi.</p>
+        </div>
+        <button type="button" aria-label="Đóng hộp thoại" class="inline-flex items-center justify-center w-8 h-8 rounded text-on-surface-muted hover:text-on-surface hover:bg-surface-subtle cursor-pointer">
+          <span class="material-symbols-outlined text-title-md" aria-hidden="true">close</span>
+        </button>
+      </header>
+
+      <form class="p-6 flex flex-col gap-6">
+        <!-- General Info -->
+        <div class="flex flex-col gap-3">
+          <h3 class="font-label text-label-sm text-on-surface-muted uppercase" data-design-text-token="label-sm">Thông Tin Chung</h3>
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <label class="flex flex-col gap-1.5">
+              <span class="font-label text-label-md text-on-surface" data-design-text-token="label-md">Tên Ao Nuôi</span>
+              <input type="text" value="Ao A1" class="rounded border-outline bg-surface-card font-body text-body-md text-on-surface px-3 py-2 focus:border-teal-accent focus:ring-teal-accent">
+            </label>
+            <label class="flex flex-col gap-1.5">
+              <span class="font-label text-label-md text-on-surface" data-design-text-token="label-md">Mã Ao (ID)</span>
+              <input type="text" value="PND-4A91B2C0-0001" readonly class="rounded border-outline-variant bg-surface font-mono text-mono-sm text-on-surface-muted px-3 py-2.5 tabular-nums">
+            </label>
+            <label class="flex flex-col gap-1.5">
+              <span class="font-label text-label-md text-on-surface" data-design-text-token="label-md">Đối Tượng Nuôi</span>
+              <select class="rounded border-outline bg-surface-card font-body text-body-md text-on-surface px-3 py-2 focus:border-teal-accent focus:ring-teal-accent">
+                <option selected>Tôm Thẻ Chân Trắng</option>
+                <option>Tôm Sú</option>
+                <option>Cá Chẽm</option>
+                <option>Cá Diêu Hồng</option>
+              </select>
+            </label>
+            <label class="flex flex-col gap-1.5">
+              <span class="font-label text-label-md text-on-surface" data-design-text-token="label-md">Vị Trí / Phân Khu</span>
+              <input type="text" value="Khu Bắc - Phân khu 2" class="rounded border-outline bg-surface-card font-body text-body-md text-on-surface px-3 py-2 focus:border-teal-accent focus:ring-teal-accent">
+            </label>
+          </div>
+        </div>
+
+        <!-- Dimensions -->
+        <div class="flex flex-col gap-3 pt-4 border-t border-outline-variant">
+          <h3 class="font-label text-label-sm text-on-surface-muted uppercase" data-design-text-token="label-sm">Kích Thước &amp; Thể Tích</h3>
+          <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+            <label class="flex flex-col gap-1.5">
+              <span class="font-label text-label-md text-on-surface" data-design-text-token="label-md">Diện Tích (m²)</span>
+              <input id="pond-area" type="number" value="500" oninput="calcVol()" class="rounded border-outline bg-surface-card font-mono text-mono-md text-on-surface px-3 py-2 tabular-nums focus:border-teal-accent focus:ring-teal-accent">
+            </label>
+            <label class="flex flex-col gap-1.5">
+              <span class="font-label text-label-md text-on-surface" data-design-text-token="label-md">Độ Sâu Trung Bình (m)</span>
+              <input id="pond-depth" type="number" step="0.1" value="1.8" oninput="calcVol()" class="rounded border-outline bg-surface-card font-mono text-mono-md text-on-surface px-3 py-2 tabular-nums focus:border-teal-accent focus:ring-teal-accent">
+            </label>
+            <div class="flex flex-col gap-1.5">
+              <span class="font-label text-label-md text-on-surface" data-design-text-token="label-md">Thể Tích Ước Tính</span>
+              <div id="pond-vol" class="rounded border border-outline-variant bg-surface px-3 py-2 font-mono text-mono-md text-primary tabular-nums" data-design-text-token="mono-md">900 m³</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Target Thresholds -->
+        <div class="flex flex-col gap-3 pt-4 border-t border-outline-variant">
+          <h3 class="font-label text-label-sm text-on-surface-muted uppercase" data-design-text-token="label-sm">Ngưỡng Môi Trường Mục Tiêu</h3>
+          <div class="grid grid-cols-2 md:grid-cols-4 gap-4">
+            <label class="flex flex-col gap-1.5">
+              <span class="font-label text-label-md text-on-surface" data-design-text-token="label-md">Độ Mặn (ppt)</span>
+              <input type="number" step="0.5" value="20.0" class="rounded border-outline bg-surface-card font-mono text-mono-md text-on-surface px-3 py-2 tabular-nums">
+            </label>
+            <label class="flex flex-col gap-1.5">
+              <span class="font-label text-label-md text-on-surface" data-design-text-token="label-md">O₂ Tối Thiểu (mg/L)</span>
+              <input type="number" step="0.1" value="6.5" class="rounded border-outline bg-surface-card font-mono text-mono-md text-on-surface px-3 py-2 tabular-nums">
+            </label>
+            <label class="flex flex-col gap-1.5">
+              <span class="font-label text-label-md text-on-surface" data-design-text-token="label-md">pH Thấp Nhất</span>
+              <input type="number" step="0.1" value="7.0" class="rounded border-outline bg-surface-card font-mono text-mono-md text-on-surface px-3 py-2 tabular-nums">
+            </label>
+            <label class="flex flex-col gap-1.5">
+              <span class="font-label text-label-md text-on-surface" data-design-text-token="label-md">pH Cao Nhất</span>
+              <input type="number" step="0.1" value="8.0" class="rounded border-outline bg-surface-card font-mono text-mono-md text-on-surface px-3 py-2 tabular-nums">
+            </label>
+          </div>
+        </div>
+      </form>
+
+      <footer class="flex items-center justify-end gap-3 px-6 py-4 bg-surface border-t border-outline-variant">
+        <button type="button" class="px-4 py-2 rounded bg-surface-card border border-outline text-on-surface hover:bg-surface-subtle font-label text-label-md cursor-pointer">
+          <span data-design-text-token="label-md">Hủy</span>
+        </button>
+        <button type="button" class="inline-flex items-center gap-2 px-4 py-2 rounded bg-primary text-on-primary hover:bg-on-primary-container font-label text-label-md cursor-pointer">
+          <span class="material-symbols-outlined text-body-lg" aria-hidden="true">save</span>
+          <span data-design-text-token="label-md">Lưu Thông Tin Ao</span>
+        </button>
+      </footer>
+    </section>
+  </div>
+
+  <script>
+    function calcVol() {
+      const a = parseFloat(document.getElementById('pond-area').value) || 0;
+      const d = parseFloat(document.getElementById('pond-depth').value) || 0;
+      document.getElementById('pond-vol').textContent = Math.round(a * d) + ' m³';
+    }
+  </script>
+
+
+</body></html>
+
+<!-- Cài Đặt Hệ Thống — AquaCare Simulator -->
+<!DOCTYPE html><html lang="vi"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Cài Đặt Hệ Thống — AquaCare Simulator</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'ocean-navy': '#0F1E2E',
+        'on-ocean-navy': '#F4F7FA',
+        'ocean-navy-hover': '#1A2E44',
+        'ocean-navy-border': '#233142',
+        'ocean-navy-muted': '#9EACC1',
+        'teal-accent': '#0EA5A4',
+        'primary': '#006A69',
+        'on-primary': '#FFFFFF',
+        'primary-container': '#E6F7F7',
+        'on-primary-container': '#003736',
+        'surface': '#F4F7FA',
+        'on-surface': '#0F1E2E',
+        'surface-card': '#FFFFFF',
+        'on-surface-card': '#0F1E2E',
+        'surface-subtle': '#EAF1F6',
+        'on-surface-muted': '#505F76',
+        'outline': '#CBD5E1',
+        'outline-variant': '#E2E8F0',
+        'success': '#0B815A',
+        'success-container': '#ECFDF5',
+        'on-success-container': '#003824',
+        'warning': '#9D6607',
+        'warning-container': '#FFFBEB',
+        'on-warning-container': '#472A00',
+        'error': '#CE3B3B',
+        'error-container': '#FEF2F2',
+        'on-error-container': '#68000A',
+        'terminal-bg': '#0B1622',
+        'on-terminal': '#D5E4FA',
+      },
+      borderRadius: {
+        'sm': '4px',
+        'DEFAULT': '8px',
+        'md': '12px',
+        'lg': '16px',
+        'xl': '24px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '16px',
+        'gutter-lg': '24px',
+        'gutter-xl': '32px',
+        'section': '32px',
+        'page-margin': '24px',
+      },
+      fontFamily: {
+        'display': ['"Plus Jakarta Sans"', 'sans-serif'],
+        'headline': ['"Plus Jakarta Sans"', 'sans-serif'],
+        'title': ['"Plus Jakarta Sans"', 'sans-serif'],
+        'body': ['"Inter"', 'sans-serif'],
+        'label': ['"Inter"', 'sans-serif'],
+        'mono': ['"JetBrains Mono"', 'monospace'],
+      },
+      fontSize: {
+        'display-sm': ['36px', { lineHeight: '44px', letterSpacing: '-0.5px', fontWeight: '700' }],
+        'display-sm-mobile': ['28px', { lineHeight: '36px', letterSpacing: '-0.25px', fontWeight: '700' }],
+        'headline-lg': ['24px', { lineHeight: '32px', letterSpacing: '-0.25px', fontWeight: '700' }],
+        'headline-md': ['20px', { lineHeight: '28px', letterSpacing: '-0.15px', fontWeight: '600' }],
+        'title-lg': ['18px', { lineHeight: '26px', letterSpacing: '0px', fontWeight: '600' }],
+        'title-md': ['16px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '600' }],
+        'title-sm': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '600' }],
+        'body-lg': ['16px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-sm': ['12px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '400' }],
+        'label-lg': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '600' }],
+        'label-md': ['12px', { lineHeight: '16px', letterSpacing: '0.1px', fontWeight: '600' }],
+        'label-sm': ['11px', { lineHeight: '14px', letterSpacing: '0.25px', fontWeight: '600' }],
+        'mono-lg': ['28px', { lineHeight: '34px', letterSpacing: '-0.5px', fontWeight: '700' }],
+        'mono-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '500' }],
+        'mono-sm': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '500' }],
+      },
+      transitionDuration: {
+        'state-change': '150ms',
+        'surface-enter': '220ms',
+        'surface-exit': '150ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+        'surface-exit': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+        'surface-exit': 'cubic-bezier(0.3, 0, 1, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@500;600;700&amp;family=Inter:wght@400;500;600&amp;family=JetBrains+Mono:wght@400;500;700&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>
+    .material-symbols-outlined, .material-symbols-rounded, .material-symbols-sharp, .material-icons {
+      display: inline-block; width: 1em; height: 1em; line-height: 1 !important;
+      box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle;
+    }
+    [hidden] { display: none !important; }
+  </style>
+</head>
+<body class="bg-surface text-on-surface font-body antialiased">
+  <div class="min-h-[1024px] flex flex-col lg:flex-row" data-stitch-vh="min-h-[1024px]===min-h-screen">
+
+    <!-- Left Navigation Sidebar (260px, Deep Ocean Navy) -->
+    <aside class="w-full lg:w-[260px] shrink-0 bg-ocean-navy text-on-ocean-navy flex flex-col justify-between border-r border-ocean-navy-border min-h-[1024px]" data-stitch-vh="min-h-[1024px]===min-h-screen">
+      <div class="flex flex-col">
+        <!-- Brand Header -->
+        <div class="px-5 py-5 border-b border-ocean-navy-border flex flex-col gap-3">
+          <div class="flex items-center gap-3">
+            <div class="w-9 h-9 rounded bg-teal-accent/15 border border-teal-accent/40 flex items-center justify-center shrink-0">
+              <svg class="w-5 h-5 text-teal-accent" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M2 12c2-2.5 4-2.5 6 0s4 2.5 6 0 4-2.5 6 0"></path>
+                <path d="M2 17c2-2.5 4-2.5 6 0s4 2.5 6 0 4-2.5 6 0"></path>
+                <path d="M12 3l3 4a3 3 0 1 1-6 0l3-4z"></path>
+              </svg>
+            </div>
+            <div class="flex flex-col">
+              <span class="font-headline text-title-md text-on-ocean-navy leading-tight" data-design-text-token="title-md">AquaCare</span>
+              <span class="font-body text-body-sm text-ocean-navy-muted" data-design-text-token="body-sm">Bộ Điều Khiển Ao</span>
+            </div>
+          </div>
+          <div class="flex items-center justify-between px-2.5 py-1.5 rounded bg-ocean-navy-hover border border-ocean-navy-border">
+            <span class="font-label text-label-sm text-ocean-navy-muted" data-design-text-token="label-sm">MÃ ĐK</span>
+            <span class="font-mono text-mono-sm text-teal-accent tabular-nums" data-design-text-token="mono-sm">APP-7F3A9C12</span>
+          </div>
+        </div>
+
+        <!-- Ponds Section -->
+        <div class="p-4 flex flex-col gap-3">
+          <div class="flex items-center justify-between px-1">
+            <span class="font-label text-label-sm text-ocean-navy-muted uppercase tracking-wider" data-design-text-token="label-sm">Danh Sách Ao</span>
+            <button type="button" class="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-ocean-navy-hover border border-teal-accent/50 text-on-ocean-navy hover:bg-primary transition-colors duration-state-change cursor-pointer">
+              <span class="material-symbols-outlined text-body-md text-teal-accent" aria-hidden="true">add</span>
+              <span class="font-label text-label-sm" data-design-text-token="label-sm">Thêm Ao</span>
+            </button>
+          </div>
+
+          <nav aria-label="Danh sách Ao" class="flex flex-col gap-1.5">
+            <a href="../pond-dashboard/PondDashboard.html" class="w-full text-left px-3 py-2.5 rounded border border-transparent hover:bg-ocean-navy-hover flex items-center justify-between gap-2 transition-colors duration-state-change">
+              <div class="flex items-center gap-2.5 min-w-0">
+                <span class="w-2.5 h-2.5 rounded-full bg-success shrink-0" aria-label="Ổn định"></span>
+                <div class="flex flex-col min-w-0">
+                  <span class="font-title text-title-sm text-on-ocean-navy" data-design-text-token="title-sm">Ao A1</span>
+                  <span class="font-body text-body-sm text-ocean-navy-muted" data-design-text-token="body-sm">Tôm Thẻ Chân Trắng</span>
+                </div>
+              </div>
+              <span class="px-2 py-0.5 rounded-full bg-ocean-navy-hover font-mono text-mono-sm text-ocean-navy-muted tabular-nums shrink-0" data-design-text-token="mono-sm">5</span>
+            </a>
+
+            <a href="../pond-dashboard/PondDashboard.html" class="w-full text-left px-3 py-2.5 rounded border border-transparent hover:bg-ocean-navy-hover flex items-center justify-between gap-2 transition-colors duration-state-change">
+              <div class="flex items-center gap-2.5 min-w-0">
+                <span class="w-2.5 h-2.5 rounded-full bg-success shrink-0" aria-label="Ổn định"></span>
+                <div class="flex flex-col min-w-0">
+                  <span class="font-title text-title-sm text-on-ocean-navy" data-design-text-token="title-sm">Ao B2</span>
+                  <span class="font-body text-body-sm text-ocean-navy-muted" data-design-text-token="body-sm">Tôm Sú</span>
+                </div>
+              </div>
+              <span class="px-2 py-0.5 rounded-full bg-ocean-navy-hover font-mono text-mono-sm text-ocean-navy-muted tabular-nums shrink-0" data-design-text-token="mono-sm">4</span>
+            </a>
+
+            <a href="../pond-dashboard/PondDashboard.html" class="w-full text-left px-3 py-2.5 rounded border border-transparent hover:bg-ocean-navy-hover flex items-center justify-between gap-2 transition-colors duration-state-change">
+              <div class="flex items-center gap-2.5 min-w-0">
+                <span class="w-2.5 h-2.5 rounded-full bg-warning shrink-0" aria-label="Cảnh báo"></span>
+                <div class="flex flex-col min-w-0">
+                  <span class="font-title text-title-sm text-on-ocean-navy" data-design-text-token="title-sm">Ao C1</span>
+                  <span class="font-body text-body-sm text-ocean-navy-muted" data-design-text-token="body-sm">Cá Chẽm</span>
+                </div>
+              </div>
+              <span class="px-2 py-0.5 rounded-full bg-ocean-navy-hover font-mono text-mono-sm text-ocean-navy-muted tabular-nums shrink-0" data-design-text-token="mono-sm">4</span>
+            </a>
+          </nav>
+        </div>
+      </div>
+
+      <!-- Bottom Navigation Links -->
+      <div class="p-4 border-t border-ocean-navy-border flex flex-col gap-1">
+        <a href="../udp-device-scanner/UdpDeviceScanner.html" class="w-full flex items-center gap-3 px-3 py-2 rounded text-ocean-navy-muted hover:text-on-ocean-navy hover:bg-ocean-navy-hover transition-colors duration-state-change">
+          <span class="material-symbols-outlined text-title-md" aria-hidden="true">radar</span>
+          <span class="font-label text-label-md" data-design-text-token="label-md">Quét Thiết Bị (UDP)</span>
+        </a>
+        <a href="../pond-dashboard/PondDashboard.html" class="w-full flex items-center gap-3 px-3 py-2 rounded text-ocean-navy-muted hover:text-on-ocean-navy hover:bg-ocean-navy-hover transition-colors duration-state-change">
+          <span class="material-symbols-outlined text-title-md" aria-hidden="true">terminal</span>
+          <span class="font-label text-label-md" data-design-text-token="label-md">Nhật Ký Hoạt Động</span>
+        </a>
+        <a href="#settings" aria-current="page" class="w-full flex items-center gap-3 px-3 py-2 rounded bg-ocean-navy-hover border border-teal-accent/50 text-on-ocean-navy">
+          <span class="material-symbols-outlined text-title-md text-teal-accent" aria-hidden="true">settings</span>
+          <span class="font-label text-label-md" data-design-text-token="label-md">Cài Đặt</span>
+        </a>
+      </div>
+    </aside>
+
+    <!-- Main Workspace -->
+    <div class="flex-1 flex flex-col min-w-0">
+
+      <!-- Top Header Bar -->
+      <header class="bg-surface-card border-b border-outline-variant px-6 py-5 flex flex-wrap items-center justify-between gap-4">
+        <div class="flex flex-col gap-1">
+          <h1 class="font-headline text-headline-lg text-on-surface" data-design-text-token="headline-lg">Cài Đặt Hệ Thống</h1>
+          <p class="font-body text-body-sm text-on-surface-muted" data-design-text-token="body-sm">Quản lý cấu hình bộ điều khiển AquaCare, thông số mạng UDP/TCP và quy tắc cảnh báo an toàn.</p>
+        </div>
+        <button type="button" onclick="showSavedToast()" class="inline-flex items-center gap-2 px-4 py-2 rounded bg-primary text-on-primary hover:bg-on-primary-container transition-colors duration-state-change cursor-pointer">
+          <span class="material-symbols-outlined text-body-lg" aria-hidden="true">save</span>
+          <span class="font-label text-label-md" data-design-text-token="label-md">Lưu Cấu Hình</span>
+        </button>
+      </header>
+
+      <!-- Settings Sections -->
+      <main class="flex-1 p-6 max-w-4xl flex flex-col gap-6">
+
+        <!-- Saved Feedback Banner (hidden by default) -->
+        <div id="saved-banner" hidden class="flex items-center justify-between gap-3 px-4 py-3 rounded-md bg-success-container text-on-success-container border border-success/30">
+          <div class="flex items-center gap-2">
+            <span class="material-symbols-outlined text-title-md" aria-hidden="true">check_circle</span>
+            <span class="font-label text-label-md" data-design-text-token="label-md">Đã lưu cấu hình hệ thống thành công.</span>
+          </div>
+          <button type="button" onclick="document.getElementById(&#39;saved-banner&#39;).hidden = true" class="font-label text-label-sm cursor-pointer">Đóng</button>
+        </div>
+
+        <!-- 1. Controller Identity -->
+        <section class="bg-surface-card border border-outline-variant rounded-md p-6 shadow-sm flex flex-col gap-4">
+          <div class="flex flex-col gap-1 border-b border-outline-variant pb-3">
+            <h2 class="font-title text-title-md text-on-surface" data-design-text-token="title-md">Thông Tin Bộ Điều Khiển</h2>
+            <p class="font-body text-body-sm text-on-surface-muted" data-design-text-token="body-sm">Định danh phần mềm điều khiển trung tâm và chu kỳ đồng bộ dữ liệu cảm biến.</p>
+          </div>
+
+          <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+            <label class="flex flex-col gap-1.5">
+              <span class="font-label text-label-md text-on-surface" data-design-text-token="label-md">Controller App ID</span>
+              <input type="text" value="APP-7F3A9C12" readonly class="rounded border-outline-variant bg-surface font-mono text-mono-sm text-on-surface-muted px-3 py-2.5 tabular-nums">
+            </label>
+            <label class="flex flex-col gap-1.5">
+              <span class="font-label text-label-md text-on-surface" data-design-text-token="label-md">Phiên Bản Simulator</span>
+              <input type="text" value="v2.4.0-aquacare" readonly class="rounded border-outline-variant bg-surface font-mono text-mono-sm text-on-surface-muted px-3 py-2.5 tabular-nums">
+            </label>
+            <label class="flex flex-col gap-1.5">
+              <span class="font-label text-label-md text-on-surface" data-design-text-token="label-md">Chu Kỳ Đọc Cảm Biến (ms)</span>
+              <input type="number" step="500" value="2000" class="rounded border-outline bg-surface-card font-mono text-mono-md text-on-surface px-3 py-2 tabular-nums">
+            </label>
+          </div>
+        </section>
+
+        <!-- 2. Network & UDP Discovery -->
+        <section class="bg-surface-card border border-outline-variant rounded-md p-6 shadow-sm flex flex-col gap-4">
+          <div class="flex flex-col gap-1 border-b border-outline-variant pb-3">
+            <h2 class="font-title text-title-md text-on-surface" data-design-text-token="title-md">Mạng &amp; Quét Thiết Bị UDP</h2>
+            <p class="font-body text-body-sm text-on-surface-muted" data-design-text-token="body-sm">Cấu hình cổng quảng bá UDP và thời gian chờ kết nối phiên TCP tới các thiết bị IoT.</p>
+          </div>
+
+          <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+            <label class="flex flex-col gap-1.5">
+              <span class="font-label text-label-md text-on-surface" data-design-text-token="label-md">Cổng Quét UDP</span>
+              <input type="number" value="9100" class="rounded border-outline bg-surface-card font-mono text-mono-md text-on-surface px-3 py-2 tabular-nums">
+            </label>
+            <label class="flex flex-col gap-1.5">
+              <span class="font-label text-label-md text-on-surface" data-design-text-token="label-md">Dải Mạng Quảng Bá</span>
+              <input type="text" value="192.168.1.0/24" class="rounded border-outline bg-surface-card font-mono text-mono-sm text-on-surface px-3 py-2.5 tabular-nums">
+            </label>
+            <label class="flex flex-col gap-1.5">
+              <span class="font-label text-label-md text-on-surface" data-design-text-token="label-md">Thời Gian Chờ TCP (ms)</span>
+              <input type="number" step="500" value="5000" class="rounded border-outline bg-surface-card font-mono text-mono-md text-on-surface px-3 py-2 tabular-nums">
+            </label>
+          </div>
+
+          <div class="flex items-center justify-between gap-4 pt-2">
+            <div class="flex flex-col gap-0.5">
+              <span class="font-title text-title-sm text-on-surface" data-design-text-token="title-sm">Tự Động Dò Thiết Bị Khi Khởi Động</span>
+              <span class="font-body text-body-sm text-on-surface-muted" data-design-text-token="body-sm">Tự động gửi gói tin tìm kiếm trên cổng 9100 khi mở bảng điều khiển.</span>
+            </div>
+            <button type="button" role="switch" aria-checked="true" aria-label="Bật tự động dò thiết bị" onclick="toggleSwitch(this)" class="relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent bg-success transition-colors duration-state-change">
+              <span class="pointer-events-none inline-block h-5 w-5 transform rounded-full bg-surface-card shadow-sm transition-transform duration-state-change translate-x-5"></span>
+            </button>
+          </div>
+        </section>
+
+        <!-- 3. Safety & Automation -->
+        <section class="bg-surface-card border border-outline-variant rounded-md p-6 shadow-sm flex flex-col gap-4">
+          <div class="flex flex-col gap-1 border-b border-outline-variant pb-3">
+            <h2 class="font-title text-title-md text-on-surface" data-design-text-token="title-md">An Toàn &amp; Tự Động Hóa</h2>
+            <p class="font-body text-body-sm text-on-surface-muted" data-design-text-token="body-sm">Thiết lập cơ chế bảo vệ khi chỉ số môi trường vượt ngưỡng mục tiêu của ao nuôi.</p>
+          </div>
+
+          <div class="flex flex-col divide-y divide-outline-variant">
+            <div class="flex items-center justify-between gap-4 py-3">
+              <div class="flex flex-col gap-0.5">
+                <span class="font-title text-title-sm text-on-surface" data-design-text-token="title-sm">Tự Động Bật Quạt Nước Khi Oxy Thấp</span>
+                <span class="font-body text-body-sm text-on-surface-muted" data-design-text-token="body-sm">Kích hoạt toàn bộ thiết bị AERATOR khi O₂ hòa tan giảm xuống dưới ngưỡng mục tiêu.</span>
+              </div>
+              <button type="button" role="switch" aria-checked="true" aria-label="Tự động bật quạt nước" onclick="toggleSwitch(this)" class="relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent bg-success transition-colors duration-state-change">
+                <span class="pointer-events-none inline-block h-5 w-5 transform rounded-full bg-surface-card shadow-sm transition-transform duration-state-change translate-x-5"></span>
+              </button>
+            </div>
+
+            <div class="flex items-center justify-between gap-4 py-3">
+              <div class="flex flex-col gap-0.5">
+                <span class="font-title text-title-sm text-on-surface" data-design-text-token="title-sm">Ghi Nhật Ký Sự Kiện Chi Tiết</span>
+                <span class="font-body text-body-sm text-on-surface-muted" data-design-text-token="body-sm">Lưu toàn bộ lệnh AUTH, CONTROL, SCHEDULE và SCAN vào bộ nhớ đệm nhật ký.</span>
+              </div>
+              <button type="button" role="switch" aria-checked="true" aria-label="Ghi nhật ký chi tiết" onclick="toggleSwitch(this)" class="relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent bg-success transition-colors duration-state-change">
+                <span class="pointer-events-none inline-block h-5 w-5 transform rounded-full bg-surface-card shadow-sm transition-transform duration-state-change translate-x-5"></span>
+              </button>
+            </div>
+          </div>
+        </section>
+
+        <!-- 4. Maintenance / Danger Zone -->
+        <section class="bg-surface-card border border-error/30 rounded-md p-6 shadow-sm flex flex-wrap items-center justify-between gap-4">
+          <div class="flex flex-col gap-1">
+            <h2 class="font-title text-title-md text-error" data-design-text-token="title-md">Bảo Trì &amp; Khôi Phục</h2>
+            <p class="font-body text-body-sm text-on-surface-muted" data-design-text-token="body-sm">Xóa bộ nhớ đệm nhật ký hoạt động hoặc khôi phục cấu hình mặc định của Simulator.</p>
+          </div>
+          <div class="flex flex-wrap items-center gap-3">
+            <button type="button" class="px-3.5 py-2 rounded bg-surface-card border border-outline text-on-surface hover:bg-surface-subtle font-label text-label-md cursor-pointer">
+              <span data-design-text-token="label-md">Xóa Nhật Ký</span>
+            </button>
+            <button type="button" class="px-3.5 py-2 rounded bg-error-container text-on-error-container border border-error/30 hover:bg-error hover:text-on-primary transition-colors duration-state-change font-label text-label-md cursor-pointer">
+              <span data-design-text-token="label-md">Khôi Phục Mặc Định</span>
+            </button>
+          </div>
+        </section>
+
+      </main>
+    </div>
+  </div>
+
+  <script>
+    function toggleSwitch(btn) {
+      const next = btn.getAttribute('aria-checked') !== 'true';
+      btn.setAttribute('aria-checked', String(next));
+      btn.classList.toggle('bg-success', next);
+      btn.classList.toggle('bg-outline', !next);
+      const thumb = btn.querySelector('span');
+      thumb.classList.toggle('translate-x-5', next);
+      thumb.classList.toggle('translate-x-0', !next);
+    }
+
+    function showSavedToast() {
+      document.getElementById('saved-banner').hidden = false;
+    }
+  </script>
+
+
+</body></html>

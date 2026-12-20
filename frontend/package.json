@@ -1,0 +1,13 @@
+{
+  "name": "aquacare-frontend",
+  "version": "1.0.0",
+  "description": "AquaCare IoT Web Frontend & Node.js Protocol Bridge",
+  "private": true,
+  "main": "server/server.js",
+  "scripts": {
+    "start": "node server/server.js"
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  }
+}
