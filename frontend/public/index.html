@@ -1,0 +1,774 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>AquaCare Simulator — Bộ Điều Khiển Ao Nuôi</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'ocean-navy': '#0F1E2E',
+        'on-ocean-navy': '#F4F7FA',
+        'ocean-navy-hover': '#1A2E44',
+        'ocean-navy-border': '#233142',
+        'ocean-navy-muted': '#9EACC1',
+        'teal-accent': '#0EA5A4',
+        'primary': '#006A69',
+        'on-primary': '#FFFFFF',
+        'primary-container': '#E6F7F7',
+        'on-primary-container': '#003736',
+        'surface': '#F4F7FA',
+        'on-surface': '#0F1E2E',
+        'surface-card': '#FFFFFF',
+        'on-surface-card': '#0F1E2E',
+        'surface-subtle': '#EAF1F6',
+        'on-surface-muted': '#505F76',
+        'outline': '#CBD5E1',
+        'outline-variant': '#E2E8F0',
+        'success': '#0B815A',
+        'success-container': '#ECFDF5',
+        'on-success-container': '#003824',
+        'warning': '#9D6607',
+        'warning-container': '#FFFBEB',
+        'on-warning-container': '#472A00',
+        'error': '#CE3B3B',
+        'error-container': '#FEF2F2',
+        'on-error-container': '#68000A',
+        'terminal-bg': '#0B1622',
+        'on-terminal': '#D5E4FA',
+      },
+      borderRadius: {
+        'sm': '4px',
+        'DEFAULT': '8px',
+        'md': '12px',
+        'lg': '16px',
+        'xl': '24px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '16px',
+        'gutter-lg': '24px',
+        'gutter-xl': '32px',
+        'section': '32px',
+        'page-margin': '24px',
+      },
+      fontFamily: {
+        'display': ['"Plus Jakarta Sans"', 'sans-serif'],
+        'headline': ['"Plus Jakarta Sans"', 'sans-serif'],
+        'title': ['"Plus Jakarta Sans"', 'sans-serif'],
+        'body': ['"Inter"', 'sans-serif'],
+        'label': ['"Inter"', 'sans-serif'],
+        'mono': ['"JetBrains Mono"', 'monospace'],
+      },
+      fontSize: {
+        'display-sm': ['36px', { lineHeight: '44px', letterSpacing: '-0.5px', fontWeight: '700' }],
+        'display-sm-mobile': ['28px', { lineHeight: '36px', letterSpacing: '-0.25px', fontWeight: '700' }],
+        'headline-lg': ['24px', { lineHeight: '32px', letterSpacing: '-0.25px', fontWeight: '700' }],
+        'headline-md': ['20px', { lineHeight: '28px', letterSpacing: '-0.15px', fontWeight: '600' }],
+        'title-lg': ['18px', { lineHeight: '26px', letterSpacing: '0px', fontWeight: '600' }],
+        'title-md': ['16px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '600' }],
+        'title-sm': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '600' }],
+        'body-lg': ['16px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-sm': ['12px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '400' }],
+        'label-lg': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '600' }],
+        'label-md': ['12px', { lineHeight: '16px', letterSpacing: '0.1px', fontWeight: '600' }],
+        'label-sm': ['11px', { lineHeight: '14px', letterSpacing: '0.25px', fontWeight: '600' }],
+        'mono-lg': ['28px', { lineHeight: '34px', letterSpacing: '-0.5px', fontWeight: '700' }],
+        'mono-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '500' }],
+        'mono-sm': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '500' }],
+      },
+      transitionDuration: {
+        'state-change': '150ms',
+        'surface-enter': '220ms',
+        'surface-exit': '150ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+        'surface-exit': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+        'surface-exit': 'cubic-bezier(0.3, 0, 1, 1)',
+      },
+    },
+  },
+};
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@500;600;700&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&display=block" rel="stylesheet">
+  <style>
+    .material-symbols-outlined, .material-symbols-rounded, .material-symbols-sharp, .material-icons {
+      display: inline-block; width: 1em; height: 1em; line-height: 1 !important;
+      box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle;
+    }
+    [hidden] { display: none !important; }
+    dialog::backdrop { background: rgba(15, 30, 46, 0.6); }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    .animate-spin-slow { animation: spin 1.2s linear infinite; }
+  </style>
+</head>
+<body class="bg-surface text-on-surface font-body antialiased">
+  <div class="min-h-screen flex flex-col lg:flex-row">
+
+    <!-- Left Navigation Sidebar (260px, Deep Ocean Navy) -->
+    <aside class="w-full lg:w-[260px] shrink-0 bg-ocean-navy text-on-ocean-navy flex flex-col justify-between border-r border-ocean-navy-border lg:min-h-screen">
+      <div class="flex flex-col">
+        <!-- Brand Header -->
+        <div class="px-5 py-5 border-b border-ocean-navy-border flex flex-col gap-3">
+          <div class="flex items-center gap-3">
+            <div class="w-9 h-9 rounded bg-teal-accent/15 border border-teal-accent/40 flex items-center justify-center shrink-0">
+              <svg class="w-5 h-5 text-teal-accent" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M2 12c2-2.5 4-2.5 6 0s4 2.5 6 0 4-2.5 6 0"></path>
+                <path d="M2 17c2-2.5 4-2.5 6 0s4 2.5 6 0 4-2.5 6 0"></path>
+                <path d="M12 3l3 4a3 3 0 1 1-6 0l3-4z"></path>
+              </svg>
+            </div>
+            <div class="flex flex-col">
+              <span class="font-headline text-title-md text-on-ocean-navy leading-tight">AquaCare</span>
+              <span class="font-body text-body-sm text-ocean-navy-muted">Bộ Điều Khiển Ao</span>
+            </div>
+          </div>
+          <div class="flex items-center justify-between px-2.5 py-1.5 rounded bg-ocean-navy-hover border border-ocean-navy-border">
+            <span class="font-label text-label-sm text-ocean-navy-muted">MÃ ĐK</span>
+            <span id="controller-app-id" class="font-mono text-mono-sm text-teal-accent tabular-nums">...</span>
+          </div>
+        </div>
+
+        <!-- Ponds Section -->
+        <div class="p-4 flex flex-col gap-3">
+          <div class="flex items-center justify-between px-1">
+            <span class="font-label text-label-sm text-ocean-navy-muted uppercase tracking-wider">Danh Sách Ao</span>
+            <button id="btn-add-pond" type="button" class="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-ocean-navy-hover border border-teal-accent/50 text-on-ocean-navy hover:bg-primary transition-colors duration-state-change cursor-pointer">
+              <span class="material-symbols-outlined text-body-md text-teal-accent" aria-hidden="true">add</span>
+              <span class="font-label text-label-sm">Thêm Ao</span>
+            </button>
+          </div>
+
+          <nav aria-label="Danh sách Ao" class="flex flex-col gap-1.5" id="pond-list">
+            <!-- Populated dynamically by app.js -->
+          </nav>
+        </div>
+      </div>
+
+      <!-- Bottom Navigation Links -->
+      <div class="p-4 border-t border-ocean-navy-border flex flex-col gap-1">
+        <button id="nav-scan" type="button" class="w-full flex items-center gap-3 px-3 py-2 rounded text-ocean-navy-muted hover:text-on-ocean-navy hover:bg-ocean-navy-hover transition-colors duration-state-change cursor-pointer">
+          <span class="material-symbols-outlined text-title-md" aria-hidden="true">radar</span>
+          <span class="font-label text-label-md">Quét Thiết Bị (UDP)</span>
+        </button>
+        <button id="nav-logs" type="button" class="w-full flex items-center gap-3 px-3 py-2 rounded text-ocean-navy-muted hover:text-on-ocean-navy hover:bg-ocean-navy-hover transition-colors duration-state-change cursor-pointer">
+          <span class="material-symbols-outlined text-title-md" aria-hidden="true">terminal</span>
+          <span class="font-label text-label-md">Nhật Ký Hoạt Động</span>
+        </button>
+        <button id="nav-settings" type="button" class="w-full flex items-center gap-3 px-3 py-2 rounded text-ocean-navy-muted hover:text-on-ocean-navy hover:bg-ocean-navy-hover transition-colors duration-state-change cursor-pointer">
+          <span class="material-symbols-outlined text-title-md" aria-hidden="true">settings</span>
+          <span class="font-label text-label-md">Cài Đặt</span>
+        </button>
+      </div>
+    </aside>
+
+    <!-- Main Workspace: Pond Dashboard View -->
+    <div id="view-dashboard" class="flex-1 flex flex-col min-w-0">
+
+      <!-- Top Header Bar -->
+      <header class="bg-surface-card border-b border-outline-variant px-6 py-4 flex flex-col gap-3">
+        <div class="flex flex-wrap items-start justify-between gap-4">
+          <div class="flex flex-col gap-1.5">
+            <div class="flex flex-wrap items-center gap-3">
+              <h1 id="pond-title" class="font-headline text-headline-lg text-on-surface">Đang tải...</h1>
+              <span id="pond-id" class="px-2.5 py-0.5 rounded bg-surface-subtle border border-outline-variant font-mono text-mono-sm text-on-surface-muted tabular-nums">—</span>
+            </div>
+            <div class="flex flex-wrap items-center gap-4 text-on-surface-muted">
+              <span class="inline-flex items-center gap-1.5">
+                <span class="material-symbols-outlined text-body-md" aria-hidden="true">location_on</span>
+                <span id="pond-location" class="font-body text-body-sm">—</span>
+              </span>
+              <span class="inline-flex items-center gap-1.5">
+                <span class="material-symbols-outlined text-body-md" aria-hidden="true">straighten</span>
+                <span id="pond-dims" class="font-mono text-mono-sm tabular-nums">—</span>
+              </span>
+            </div>
+          </div>
+
+          <div class="flex flex-wrap items-center gap-2.5">
+            <button id="btn-edit-pond" type="button" class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded bg-surface-card border border-outline text-on-surface hover:bg-surface-subtle transition-colors duration-state-change cursor-pointer">
+              <span class="material-symbols-outlined text-body-lg" aria-hidden="true">edit</span>
+              <span class="font-label text-label-md">Sửa Ao</span>
+            </button>
+            <button id="btn-open-scanner" type="button" class="inline-flex items-center gap-1.5 px-4 py-2 rounded bg-primary text-on-primary hover:bg-on-primary-container transition-colors duration-state-change cursor-pointer">
+              <span class="material-symbols-outlined text-body-lg" aria-hidden="true">radar</span>
+              <span class="font-label text-label-md">Quét Thiết Bị (UDP)</span>
+            </button>
+            <button id="btn-add-manual" type="button" class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded bg-surface-card border border-outline text-on-surface hover:bg-surface-subtle transition-colors duration-state-change cursor-pointer">
+              <span class="material-symbols-outlined text-body-lg" aria-hidden="true">add_circle</span>
+              <span class="font-label text-label-md">Thêm Thủ Công</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Target Thresholds Strip -->
+        <div class="flex flex-wrap items-center gap-3 pt-2 border-t border-outline-variant">
+          <span class="font-label text-label-sm text-on-surface-muted uppercase">Ngưỡng Mục Tiêu</span>
+          <div class="flex flex-wrap items-center gap-2">
+            <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-surface border border-outline-variant">
+              <span class="font-body text-body-sm text-on-surface-muted">Độ Mặn</span>
+              <span id="thresh-salinity" class="font-mono text-mono-sm text-on-surface tabular-nums">—</span>
+            </span>
+            <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-surface border border-outline-variant">
+              <span class="font-body text-body-sm text-on-surface-muted">O₂ Mục Tiêu</span>
+              <span id="thresh-oxygen" class="font-mono text-mono-sm text-on-surface tabular-nums">—</span>
+            </span>
+            <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-surface border border-outline-variant">
+              <span class="font-body text-body-sm text-on-surface-muted">pH Mục Tiêu</span>
+              <span id="thresh-ph" class="font-mono text-mono-sm text-on-surface tabular-nums">—</span>
+            </span>
+          </div>
+        </div>
+      </header>
+
+      <!-- Main Content Area -->
+      <main class="flex-1 p-6 flex flex-col gap-6">
+
+        <!-- Empty State (when no pond exists) -->
+        <div id="empty-pond-state" hidden class="bg-surface-card border border-outline-variant rounded-md p-10 text-center flex flex-col items-center gap-3">
+          <span class="material-symbols-outlined text-display-sm text-on-surface-muted" aria-hidden="true">water</span>
+          <h2 class="font-headline text-title-lg text-on-surface">Chưa có ao nuôi nào</h2>
+          <p class="font-body text-body-md text-on-surface-muted max-w-md">Hãy tạo ao nuôi mới để bắt đầu quản lý cảm biến môi trường và các thiết bị chấp hành AquaCare.</p>
+          <button id="btn-empty-add-pond" type="button" class="mt-2 inline-flex items-center gap-1.5 px-4 py-2 rounded bg-primary text-on-primary hover:bg-on-primary-container font-label text-label-md cursor-pointer">
+            <span class="material-symbols-outlined text-body-lg" aria-hidden="true">add</span>
+            <span>Tạo Ao Nuôi Đầu Tiên</span>
+          </button>
+        </div>
+
+        <!-- Live Environmental Telemetry Banner -->
+        <section id="telemetry-section" aria-labelledby="telemetry-heading" class="flex flex-col gap-3">
+          <div class="flex flex-wrap items-center justify-between gap-3">
+            <div class="flex flex-wrap items-center gap-3">
+              <h2 id="telemetry-heading" class="font-headline text-title-lg text-on-surface">Thông Số Môi Trường Trực Tiếp</h2>
+              <span id="sensor-badge" class="px-2 py-0.5 rounded bg-surface-card border border-outline-variant font-mono text-mono-sm text-on-surface-muted tabular-nums">ENV_SENSOR · Chưa gán</span>
+            </div>
+            <div class="flex flex-wrap items-center gap-2">
+              <div id="sensor-actions" class="flex items-center gap-1.5">
+                <!-- Populated dynamically when an ENV_SENSOR is assigned -->
+              </div>
+              <span id="sensor-status-badge" role="status" class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-surface-subtle text-on-surface-muted">
+                <span class="w-2 h-2 rounded-full bg-on-surface-muted" aria-hidden="true"></span>
+                <span class="font-label text-label-sm">CHƯA KẾT NỐI</span>
+              </span>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-1 md:grid-cols-3 gap-4 items-stretch">
+            <!-- KPI 1: Salinity -->
+            <article class="h-full bg-surface-card border border-outline-variant rounded-md p-5 shadow-sm flex flex-col justify-between gap-3">
+              <div class="flex items-center justify-between gap-2">
+                <div class="flex items-center gap-2">
+                  <span class="material-symbols-outlined text-primary text-title-md" aria-hidden="true">water_drop</span>
+                  <h3 class="font-title text-title-sm text-on-surface-muted">Độ Mặn</h3>
+                </div>
+                <span id="kpi-salinity-badge" class="px-2 py-0.5 rounded-full bg-surface-subtle text-on-surface-muted font-label text-label-sm">—</span>
+              </div>
+              <div class="flex items-baseline justify-between gap-2">
+                <p id="kpi-salinity" class="font-mono text-mono-lg text-on-surface tabular-nums">-- ppt</p>
+                <span id="kpi-salinity-target" class="font-mono text-mono-sm text-on-surface-muted tabular-nums">Mục tiêu: —</span>
+              </div>
+              <div class="flex flex-col gap-1">
+                <div class="w-full h-2 rounded-full bg-surface-subtle overflow-hidden">
+                  <div id="kpi-salinity-bar" class="h-full bg-teal-accent rounded-full transition-all duration-state-change" style="width: 0%;"></div>
+                </div>
+                <div class="flex justify-between font-mono text-mono-sm text-on-surface-muted tabular-nums">
+                  <span>0.0</span>
+                  <span>40.0 ppt</span>
+                </div>
+              </div>
+            </article>
+
+            <!-- KPI 2: Dissolved Oxygen -->
+            <article class="h-full bg-surface-card border border-outline-variant rounded-md p-5 shadow-sm flex flex-col justify-between gap-3">
+              <div class="flex items-center justify-between gap-2">
+                <div class="flex items-center gap-2">
+                  <span class="material-symbols-outlined text-primary text-title-md" aria-hidden="true">air</span>
+                  <h3 class="font-title text-title-sm text-on-surface-muted">Oxy Hòa Tan (O₂)</h3>
+                </div>
+                <span id="kpi-oxygen-badge" class="px-2 py-0.5 rounded-full bg-surface-subtle text-on-surface-muted font-label text-label-sm">—</span>
+              </div>
+              <div class="flex items-baseline justify-between gap-2">
+                <p id="kpi-oxygen" class="font-mono text-mono-lg text-on-surface tabular-nums">-- mg/L</p>
+                <span id="kpi-oxygen-target" class="font-mono text-mono-sm text-on-surface-muted tabular-nums">Mục tiêu: —</span>
+              </div>
+              <div class="flex flex-col gap-1">
+                <div class="w-full h-2 rounded-full bg-surface-subtle overflow-hidden">
+                  <div id="kpi-oxygen-bar" class="h-full bg-success rounded-full transition-all duration-state-change" style="width: 0%;"></div>
+                </div>
+                <div class="flex justify-between font-mono text-mono-sm text-on-surface-muted tabular-nums">
+                  <span>0.0</span>
+                  <span>12.0 mg/L</span>
+                </div>
+              </div>
+            </article>
+
+            <!-- KPI 3: Water pH -->
+            <article class="h-full bg-surface-card border border-outline-variant rounded-md p-5 shadow-sm flex flex-col justify-between gap-3">
+              <div class="flex items-center justify-between gap-2">
+                <div class="flex items-center gap-2">
+                  <span class="material-symbols-outlined text-primary text-title-md" aria-hidden="true">science</span>
+                  <h3 class="font-title text-title-sm text-on-surface-muted">Độ pH Nước</h3>
+                </div>
+                <span id="kpi-ph-badge" class="px-2 py-0.5 rounded-full bg-surface-subtle text-on-surface-muted font-label text-label-sm">—</span>
+              </div>
+              <div class="flex items-baseline justify-between gap-2">
+                <p id="kpi-ph" class="font-mono text-mono-lg text-on-surface tabular-nums">--</p>
+                <span id="kpi-ph-target" class="font-mono text-mono-sm text-on-surface-muted tabular-nums">Mục tiêu: —</span>
+              </div>
+              <div class="flex flex-col gap-1">
+                <div class="w-full h-2 rounded-full bg-surface-subtle overflow-hidden">
+                  <div id="kpi-ph-bar" class="h-full bg-teal-accent rounded-full transition-all duration-state-change" style="width: 0%;"></div>
+                </div>
+                <div class="flex justify-between font-mono text-mono-sm text-on-surface-muted tabular-nums">
+                  <span>5.0</span>
+                  <span>10.0 pH</span>
+                </div>
+              </div>
+            </article>
+          </div>
+        </section>
+
+        <!-- Pond Devices 2-Column Grid -->
+        <section id="devices-section" aria-labelledby="devices-heading" class="flex flex-col gap-3">
+          <div class="flex items-center justify-between">
+            <h2 id="devices-heading" class="font-headline text-title-lg text-on-surface">Thiết Bị Ao Nuôi</h2>
+            <span id="devices-count" class="font-body text-body-sm text-on-surface-muted">0 thiết bị đã gán</span>
+          </div>
+
+          <div id="devices-grid" class="grid grid-cols-1 lg:grid-cols-2 gap-4 items-stretch">
+            <!-- Dynamically populated by app.js -->
+          </div>
+        </section>
+
+        <!-- Collapsible Bottom Panel: Device Activity Logs -->
+        <section id="activity-logs-panel" aria-labelledby="logs-heading" class="bg-surface-card border border-outline-variant rounded-md shadow-sm overflow-hidden">
+          <div class="px-5 py-3 border-b border-outline-variant flex flex-wrap items-center justify-between gap-3">
+            <div class="flex items-center gap-2.5">
+              <span class="material-symbols-outlined text-primary text-title-md" aria-hidden="true">terminal</span>
+              <h2 id="logs-heading" class="font-title text-title-md text-on-surface">Nhật Ký Hoạt Động Thiết Bị</h2>
+            </div>
+            <div class="flex flex-wrap items-center gap-2.5">
+              <select id="log-device-filter" aria-label="Lọc nhật ký theo thiết bị" class="rounded border-outline bg-surface font-mono text-mono-sm text-on-surface px-2.5 py-1.5">
+                <option value="ALL">Tất cả thiết bị</option>
+              </select>
+              <button id="btn-refresh-logs" type="button" class="inline-flex items-center gap-1 px-3 py-1.5 rounded bg-surface-card border border-outline text-on-surface hover:bg-surface-subtle cursor-pointer">
+                <span class="material-symbols-outlined text-body-md" aria-hidden="true">refresh</span>
+                <span class="font-label text-label-sm">Làm Mới</span>
+              </button>
+              <button id="logs-collapse-btn" type="button" aria-expanded="true" class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded bg-surface-subtle text-on-surface-muted hover:text-on-surface cursor-pointer">
+                <span class="material-symbols-outlined text-body-md" aria-hidden="true">expand_more</span>
+                <span class="font-label text-label-sm">Thu Gọn</span>
+              </button>
+            </div>
+          </div>
+          <div id="logs-body" class="bg-terminal-bg text-on-terminal p-4 font-mono text-mono-sm flex flex-col gap-2 max-h-60 overflow-y-auto">
+            <!-- Populated by app.js -->
+          </div>
+        </section>
+
+      </main>
+    </div>
+
+    <!-- Main Workspace: System Settings View -->
+    <div id="view-settings" hidden class="flex-1 flex flex-col min-w-0">
+      <header class="bg-surface-card border-b border-outline-variant px-6 py-5 flex flex-wrap items-center justify-between gap-4">
+        <div class="flex flex-col gap-1">
+          <h1 class="font-headline text-headline-lg text-on-surface">Cài Đặt Hệ Thống</h1>
+          <p class="font-body text-body-sm text-on-surface-muted">Quản lý cấu hình bộ điều khiển AquaCare, chu kỳ đọc cảm biến và thông số mạng UDP/TCP.</p>
+        </div>
+        <button id="btn-save-settings" type="button" class="inline-flex items-center gap-2 px-4 py-2 rounded bg-primary text-on-primary hover:bg-on-primary-container transition-colors duration-state-change cursor-pointer">
+          <span class="material-symbols-outlined text-body-lg" aria-hidden="true">save</span>
+          <span class="font-label text-label-md">Lưu Cấu Hình</span>
+        </button>
+      </header>
+
+      <main class="flex-1 p-6 max-w-4xl flex flex-col gap-6">
+        <div id="settings-saved-banner" hidden class="flex items-center justify-between gap-3 px-4 py-3 rounded-md bg-success-container text-on-success-container border border-success/30">
+          <div class="flex items-center gap-2">
+            <span class="material-symbols-outlined text-title-md" aria-hidden="true">check_circle</span>
+            <span class="font-label text-label-md">Đã lưu cấu hình hệ thống thành công.</span>
+          </div>
+          <button type="button" onclick="document.getElementById('settings-saved-banner').hidden = true" class="font-label text-label-sm cursor-pointer">Đóng</button>
+        </div>
+
+        <section class="bg-surface-card border border-outline-variant rounded-md p-6 shadow-sm flex flex-col gap-4">
+          <div class="flex flex-col gap-1 border-b border-outline-variant pb-3">
+            <h2 class="font-title text-title-md text-on-surface">Thông Tin Bộ Điều Khiển</h2>
+            <p class="font-body text-body-sm text-on-surface-muted">Định danh phần mềm điều khiển trung tâm và chu kỳ đồng bộ dữ liệu cảm biến.</p>
+          </div>
+          <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+            <label class="flex flex-col gap-1.5">
+              <span class="font-label text-label-md text-on-surface">Controller App ID</span>
+              <input id="settings-app-id" type="text" readonly class="rounded border-outline-variant bg-surface font-mono text-mono-sm text-on-surface-muted px-3 py-2.5 tabular-nums">
+            </label>
+            <label class="flex flex-col gap-1.5">
+              <span class="font-label text-label-md text-on-surface">Phiên Bản Simulator</span>
+              <input type="text" value="v2.4.0-aquacare" readonly class="rounded border-outline-variant bg-surface font-mono text-mono-sm text-on-surface-muted px-3 py-2.5 tabular-nums">
+            </label>
+            <label class="flex flex-col gap-1.5">
+              <span class="font-label text-label-md text-on-surface">Chu Kỳ Đọc Cảm Biến (ms)</span>
+              <input id="settings-poll-ms" type="number" step="500" min="1000" value="3000" class="rounded border-outline bg-surface-card font-mono text-mono-md text-on-surface px-3 py-2 tabular-nums">
+            </label>
+          </div>
+        </section>
+
+        <section class="bg-surface-card border border-outline-variant rounded-md p-6 shadow-sm flex flex-col gap-4">
+          <div class="flex flex-col gap-1 border-b border-outline-variant pb-3">
+            <h2 class="font-title text-title-md text-on-surface">Mạng &amp; Quét Thiết Bị UDP</h2>
+            <p class="font-body text-body-sm text-on-surface-muted">Cấu hình cổng quảng bá UDP (9100) và mật khẩu mặc định khi kết nối nhanh.</p>
+          </div>
+          <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+            <label class="flex flex-col gap-1.5">
+              <span class="font-label text-label-md text-on-surface">Cổng Quét UDP</span>
+              <input type="number" value="9100" readonly class="rounded border-outline-variant bg-surface font-mono text-mono-md text-on-surface-muted px-3 py-2 tabular-nums">
+            </label>
+            <label class="flex flex-col gap-1.5">
+              <span class="font-label text-label-md text-on-surface">Multicast Group</span>
+              <input type="text" value="239.255.42.99" readonly class="rounded border-outline-variant bg-surface font-mono text-mono-sm text-on-surface-muted px-3 py-2.5 tabular-nums">
+            </label>
+            <label class="flex flex-col gap-1.5">
+              <span class="font-label text-label-md text-on-surface">Thời Gian Quét UDP (ms)</span>
+              <input id="settings-scan-ms" type="number" step="500" min="500" max="10000" value="1500" class="rounded border-outline bg-surface-card font-mono text-mono-md text-on-surface px-3 py-2 tabular-nums">
+            </label>
+          </div>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <!-- 1. UDP Device Scanner Modal -->
+  <dialog id="scanner-modal" aria-labelledby="scanner-title" class="rounded-lg bg-surface-card text-on-surface-card border border-outline-variant shadow-xl p-0 w-full max-w-4xl">
+    <header class="flex items-start justify-between gap-4 px-6 py-5 border-b border-outline-variant">
+      <div class="flex flex-col gap-1">
+        <div class="flex items-center gap-2.5">
+          <span class="material-symbols-outlined text-primary text-title-lg" aria-hidden="true">radar</span>
+          <h2 id="scanner-title" class="font-headline text-headline-md text-on-surface">Quét Thiết Bị UDP</h2>
+        </div>
+        <p class="font-body text-body-sm text-on-surface-muted">Dò tìm các thiết bị mô phỏng IoT AquaCare đang phát quảng bá trên mạng nội bộ qua cổng UDP 9100.</p>
+      </div>
+      <button type="button" onclick="document.getElementById('scanner-modal').close()" aria-label="Đóng hộp thoại" class="inline-flex items-center justify-center w-8 h-8 rounded text-on-surface-muted hover:text-on-surface hover:bg-surface-subtle cursor-pointer">
+        <span class="material-symbols-outlined text-title-md" aria-hidden="true">close</span>
+      </button>
+    </header>
+    <div class="p-6 flex flex-col gap-5">
+      <div class="flex flex-wrap items-center justify-between gap-4 bg-surface rounded-md p-4 border border-outline-variant">
+        <div class="flex flex-wrap items-center gap-4">
+          <div class="flex items-center gap-2">
+            <span class="font-label text-label-sm text-on-surface-muted uppercase">Cổng UDP</span>
+            <span class="px-2.5 py-1 rounded bg-surface-card border border-outline-variant font-mono text-mono-sm text-on-surface tabular-nums">9100</span>
+          </div>
+          <div class="flex items-center gap-2">
+            <span id="scan-status-dot" class="w-2 h-2 rounded-full bg-on-surface-muted" aria-hidden="true"></span>
+            <span id="scan-status-text" class="font-body text-body-sm text-on-surface">Nhấn "Quét Cổng 9100" để bắt đầu dò tìm thiết bị.</span>
+          </div>
+        </div>
+        <button id="btn-run-scan" type="button" class="inline-flex items-center gap-2 px-4 py-2 rounded bg-primary text-on-primary hover:bg-on-primary-container transition-colors duration-state-change cursor-pointer">
+          <span class="material-symbols-outlined text-body-lg" aria-hidden="true">radar</span>
+          <span class="font-label text-label-md">Quét Cổng 9100</span>
+        </button>
+      </div>
+
+      <div class="w-full overflow-x-auto border border-outline-variant rounded-md">
+        <table class="w-full text-left border-collapse">
+          <thead>
+            <tr class="bg-surface border-b border-outline-variant">
+              <th scope="col" class="py-3 px-4 font-label text-label-sm text-on-surface-muted uppercase">Loại</th>
+              <th scope="col" class="py-3 px-4 font-label text-label-sm text-on-surface-muted uppercase">Mã Thiết Bị</th>
+              <th scope="col" class="py-3 px-4 font-label text-label-sm text-on-surface-muted uppercase">IP</th>
+              <th scope="col" class="py-3 px-4 font-label text-label-sm text-on-surface-muted uppercase">Cổng TCP</th>
+              <th scope="col" class="py-3 px-4 font-label text-label-sm text-on-surface-muted uppercase">Trạng Thái</th>
+              <th scope="col" class="py-3 px-4 font-label text-label-sm text-on-surface-muted uppercase">Tên Thiết Bị</th>
+              <th scope="col" class="py-3 px-4 font-label text-label-sm text-on-surface-muted uppercase text-right">Thao Tác</th>
+            </tr>
+          </thead>
+          <tbody id="scan-results-body" class="divide-y divide-outline-variant">
+            <tr>
+              <td colspan="7" class="py-8 px-4 text-center font-body text-body-sm text-on-surface-muted">Chưa có dữ liệu quét.</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </dialog>
+
+  <!-- 2. Connect & Authenticate Device Modal -->
+  <dialog id="auth-modal" aria-labelledby="auth-title" class="rounded-lg bg-surface-card text-on-surface-card border border-outline-variant shadow-xl p-0 w-full max-w-xl">
+    <header class="flex items-start justify-between gap-4 px-6 py-5 border-b border-outline-variant">
+      <div class="flex flex-col gap-1">
+        <div class="flex items-center gap-2.5">
+          <span class="material-symbols-outlined text-primary text-title-lg" aria-hidden="true">verified_user</span>
+          <h2 id="auth-title" class="font-headline text-headline-md text-on-surface">Kết Nối &amp; Xác Thực Thiết Bị</h2>
+        </div>
+        <p class="font-body text-body-sm text-on-surface-muted">Xác minh mật khẩu thiết bị để mở phiên điều khiển TCP trực tiếp.</p>
+      </div>
+      <button type="button" onclick="document.getElementById('auth-modal').close()" aria-label="Đóng hộp thoại" class="inline-flex items-center justify-center w-8 h-8 rounded text-on-surface-muted hover:text-on-surface hover:bg-surface-subtle cursor-pointer">
+        <span class="material-symbols-outlined text-title-md" aria-hidden="true">close</span>
+      </button>
+    </header>
+    <form id="auth-form" class="flex flex-col">
+      <div class="p-6 flex flex-col gap-5">
+        <div class="grid grid-cols-2 gap-4 bg-surface rounded-md p-4 border border-outline-variant">
+          <div class="flex flex-col gap-1">
+            <span class="font-label text-label-sm text-on-surface-muted uppercase">Mã Thiết Bị</span>
+            <span id="auth-dev-id" class="font-mono text-mono-md text-on-surface tabular-nums">—</span>
+          </div>
+          <div class="flex flex-col gap-1">
+            <span class="font-label text-label-sm text-on-surface-muted uppercase">IP:Cổng</span>
+            <span id="auth-ip-port" class="font-mono text-mono-md text-on-surface tabular-nums">—</span>
+          </div>
+        </div>
+
+        <div class="flex flex-col gap-1.5">
+          <label for="auth-pass" class="font-label text-label-md text-on-surface">Mật Khẩu Truy Cập Thiết Bị</label>
+          <div class="relative flex items-center">
+            <input id="auth-pass" type="password" value="aquacare" required class="w-full rounded border-outline bg-surface-card font-mono text-mono-md text-on-surface px-3.5 py-2.5 pr-10 focus:border-teal-accent focus:ring-teal-accent">
+            <button id="btn-toggle-auth-pass" type="button" aria-label="Hiện mật khẩu" class="absolute right-2.5 text-on-surface-muted hover:text-on-surface cursor-pointer">
+              <span class="material-symbols-outlined text-title-md" aria-hidden="true">visibility</span>
+            </button>
+          </div>
+        </div>
+
+        <div id="auth-error" hidden class="px-3 py-2 rounded bg-error-container text-on-error-container border border-error/30 font-body text-body-sm"></div>
+
+        <!-- Connection Lifecycle State Indicator -->
+        <div class="flex flex-col gap-2">
+          <span class="font-label text-label-sm text-on-surface-muted uppercase">Tiến Trình Kết Nối</span>
+          <div class="flex flex-wrap items-center justify-between gap-2 bg-surface rounded-md p-3 border border-outline-variant">
+            <div id="step-conn" class="flex items-center gap-1.5 px-3 py-2 rounded bg-surface-card text-on-surface-muted border border-outline-variant">
+              <span class="material-symbols-outlined text-body-md" aria-hidden="true">radio_button_unchecked</span>
+              <span class="font-mono text-mono-sm">ĐANG KẾT NỐI</span>
+            </div>
+            <span class="material-symbols-outlined text-body-md text-on-surface-muted" aria-hidden="true">arrow_forward</span>
+            <div id="step-auth" class="flex items-center gap-1.5 px-3 py-2 rounded bg-surface-card text-on-surface-muted border border-outline-variant">
+              <span class="material-symbols-outlined text-body-md" aria-hidden="true">radio_button_unchecked</span>
+              <span class="font-mono text-mono-sm">ĐANG XÁC THỰC</span>
+            </div>
+            <span class="material-symbols-outlined text-body-md text-on-surface-muted" aria-hidden="true">arrow_forward</span>
+            <div id="step-done" class="flex items-center gap-1.5 px-3 py-2 rounded bg-surface-card text-on-surface-muted border border-outline-variant">
+              <span class="material-symbols-outlined text-body-md" aria-hidden="true">radio_button_unchecked</span>
+              <span class="font-mono text-mono-sm">ĐÃ KẾT NỐI</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <footer class="flex items-center justify-end gap-3 px-6 py-4 bg-surface border-t border-outline-variant">
+        <button type="button" onclick="document.getElementById('auth-modal').close()" class="px-4 py-2 rounded bg-surface-card border border-outline text-on-surface hover:bg-surface-subtle font-label text-label-md cursor-pointer">Hủy</button>
+        <button id="btn-submit-auth" type="submit" class="inline-flex items-center gap-2 px-4 py-2 rounded bg-primary text-on-primary hover:bg-on-primary-container font-label text-label-md cursor-pointer">
+          <span class="material-symbols-outlined text-body-lg" aria-hidden="true">lock_open</span>
+          <span>Kết Nối</span>
+        </button>
+      </footer>
+    </form>
+  </dialog>
+
+  <!-- 3. Add / Edit Pond Modal -->
+  <dialog id="pond-modal" aria-labelledby="pond-editor-title" class="rounded-lg bg-surface-card text-on-surface-card border border-outline-variant shadow-xl p-0 w-full max-w-2xl">
+    <header class="flex items-start justify-between gap-4 px-6 py-5 border-b border-outline-variant">
+      <div class="flex flex-col gap-1">
+        <div class="flex items-center gap-2.5">
+          <span class="material-symbols-outlined text-primary text-title-lg" aria-hidden="true">edit_square</span>
+          <h2 id="pond-editor-title" class="font-headline text-headline-md text-on-surface">Chỉnh Sửa Thông Tin Ao Nuôi</h2>
+        </div>
+        <p class="font-body text-body-sm text-on-surface-muted">Cập nhật thông số vật lý và ngưỡng môi trường mục tiêu cho ao nuôi.</p>
+      </div>
+      <button type="button" onclick="document.getElementById('pond-modal').close()" aria-label="Đóng hộp thoại" class="inline-flex items-center justify-center w-8 h-8 rounded text-on-surface-muted hover:text-on-surface hover:bg-surface-subtle cursor-pointer">
+        <span class="material-symbols-outlined text-title-md" aria-hidden="true">close</span>
+      </button>
+    </header>
+
+    <form id="pond-form" class="flex flex-col">
+      <div class="p-6 flex flex-col gap-6">
+        <div class="flex flex-col gap-3">
+          <h3 class="font-label text-label-sm text-on-surface-muted uppercase">Thông Tin Chung</h3>
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <label class="flex flex-col gap-1.5">
+              <span class="font-label text-label-md text-on-surface">Tên Ao Nuôi</span>
+              <input id="pond-form-name" type="text" required placeholder="Ao A1" class="rounded border-outline bg-surface-card font-body text-body-md text-on-surface px-3 py-2 focus:border-teal-accent focus:ring-teal-accent">
+            </label>
+            <label class="flex flex-col gap-1.5">
+              <span class="font-label text-label-md text-on-surface">Mã Ao (ID)</span>
+              <input id="pond-form-id" type="text" readonly placeholder="Tự động tạo" class="rounded border-outline-variant bg-surface font-mono text-mono-sm text-on-surface-muted px-3 py-2.5 tabular-nums">
+            </label>
+            <label class="flex flex-col gap-1.5">
+              <span class="font-label text-label-md text-on-surface">Đối Tượng Nuôi</span>
+              <input id="pond-form-species" type="text" required list="species-options" placeholder="Tôm Thẻ Chân Trắng" class="rounded border-outline bg-surface-card font-body text-body-md text-on-surface px-3 py-2 focus:border-teal-accent focus:ring-teal-accent">
+              <datalist id="species-options">
+                <option value="Tôm Thẻ Chân Trắng"></option>
+                <option value="Tôm Sú"></option>
+                <option value="Cá Chẽm"></option>
+                <option value="Cá Diêu Hồng"></option>
+              </datalist>
+            </label>
+            <label class="flex flex-col gap-1.5">
+              <span class="font-label text-label-md text-on-surface">Vị Trí / Phân Khu</span>
+              <input id="pond-form-location" type="text" placeholder="Khu Bắc - Phân khu 2" class="rounded border-outline bg-surface-card font-body text-body-md text-on-surface px-3 py-2 focus:border-teal-accent focus:ring-teal-accent">
+            </label>
+          </div>
+        </div>
+
+        <div class="flex flex-col gap-3 pt-4 border-t border-outline-variant">
+          <h3 class="font-label text-label-sm text-on-surface-muted uppercase">Kích Thước &amp; Thể Tích</h3>
+          <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+            <label class="flex flex-col gap-1.5">
+              <span class="font-label text-label-md text-on-surface">Diện Tích (m²)</span>
+              <input id="pond-form-area" type="number" step="1" min="1" value="500" required class="rounded border-outline bg-surface-card font-mono text-mono-md text-on-surface px-3 py-2 tabular-nums focus:border-teal-accent focus:ring-teal-accent">
+            </label>
+            <label class="flex flex-col gap-1.5">
+              <span class="font-label text-label-md text-on-surface">Độ Sâu Trung Bình (m)</span>
+              <input id="pond-form-depth" type="number" step="0.1" min="0.1" value="1.8" required class="rounded border-outline bg-surface-card font-mono text-mono-md text-on-surface px-3 py-2 tabular-nums focus:border-teal-accent focus:ring-teal-accent">
+            </label>
+            <div class="flex flex-col gap-1.5">
+              <span class="font-label text-label-md text-on-surface">Thể Tích Ước Tính</span>
+              <div id="pond-form-vol" class="rounded border border-outline-variant bg-surface px-3 py-2 font-mono text-mono-md text-primary tabular-nums">900 m³</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="flex flex-col gap-3 pt-4 border-t border-outline-variant">
+          <h3 class="font-label text-label-sm text-on-surface-muted uppercase">Ngưỡng Môi Trường Mục Tiêu</h3>
+          <div class="grid grid-cols-2 md:grid-cols-4 gap-4">
+            <label class="flex flex-col gap-1.5">
+              <span class="font-label text-label-md text-on-surface">Độ Mặn (ppt)</span>
+              <input id="pond-form-salinity" type="number" step="0.5" value="20.0" required class="rounded border-outline bg-surface-card font-mono text-mono-md text-on-surface px-3 py-2 tabular-nums">
+            </label>
+            <label class="flex flex-col gap-1.5">
+              <span class="font-label text-label-md text-on-surface">O₂ Tối Thiểu (mg/L)</span>
+              <input id="pond-form-oxygen" type="number" step="0.1" value="6.5" required class="rounded border-outline bg-surface-card font-mono text-mono-md text-on-surface px-3 py-2 tabular-nums">
+            </label>
+            <label class="flex flex-col gap-1.5">
+              <span class="font-label text-label-md text-on-surface">pH Thấp Nhất</span>
+              <input id="pond-form-ph-min" type="number" step="0.1" value="7.0" required class="rounded border-outline bg-surface-card font-mono text-mono-md text-on-surface px-3 py-2 tabular-nums">
+            </label>
+            <label class="flex flex-col gap-1.5">
+              <span class="font-label text-label-md text-on-surface">pH Cao Nhất</span>
+              <input id="pond-form-ph-max" type="number" step="0.1" value="8.0" required class="rounded border-outline bg-surface-card font-mono text-mono-md text-on-surface px-3 py-2 tabular-nums">
+            </label>
+          </div>
+        </div>
+      </div>
+
+      <footer class="flex items-center justify-between gap-3 px-6 py-4 bg-surface border-t border-outline-variant">
+        <div>
+          <button id="btn-delete-pond-modal" type="button" hidden class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded bg-error-container text-on-error-container border border-error/30 hover:bg-error hover:text-on-primary font-label text-label-md transition-colors duration-state-change cursor-pointer">
+            <span class="material-symbols-outlined text-body-lg" aria-hidden="true">delete</span>
+            <span>Xóa Ao</span>
+          </button>
+        </div>
+        <div class="flex items-center gap-3">
+          <button type="button" onclick="document.getElementById('pond-modal').close()" class="px-4 py-2 rounded bg-surface-card border border-outline text-on-surface hover:bg-surface-subtle font-label text-label-md cursor-pointer">Hủy</button>
+          <button type="submit" class="inline-flex items-center gap-2 px-4 py-2 rounded bg-primary text-on-primary hover:bg-on-primary-container font-label text-label-md cursor-pointer">
+            <span class="material-symbols-outlined text-body-lg" aria-hidden="true">save</span>
+            <span>Lưu Thông Tin Ao</span>
+          </button>
+        </div>
+      </footer>
+    </form>
+  </dialog>
+
+  <!-- 4. Manual Add Device Modal -->
+  <dialog id="manual-device-modal" aria-labelledby="manual-dev-title" class="rounded-lg bg-surface-card text-on-surface-card border border-outline-variant shadow-xl p-0 w-full max-w-xl">
+    <header class="flex items-start justify-between gap-4 px-6 py-5 border-b border-outline-variant">
+      <div class="flex flex-col gap-1">
+        <div class="flex items-center gap-2.5">
+          <span class="material-symbols-outlined text-primary text-title-lg" aria-hidden="true">add_circle</span>
+          <h2 id="manual-dev-title" class="font-headline text-headline-md text-on-surface">Thêm Thiết Bị Thủ Công</h2>
+        </div>
+        <p class="font-body text-body-sm text-on-surface-muted">Gán thiết bị AquaCare vào ao nuôi hiện tại theo địa chỉ IP và cổng TCP.</p>
+      </div>
+      <button type="button" onclick="document.getElementById('manual-device-modal').close()" aria-label="Đóng hộp thoại" class="inline-flex items-center justify-center w-8 h-8 rounded text-on-surface-muted hover:text-on-surface hover:bg-surface-subtle cursor-pointer">
+        <span class="material-symbols-outlined text-title-md" aria-hidden="true">close</span>
+      </button>
+    </header>
+    <form id="manual-device-form" class="flex flex-col">
+      <div class="p-6 flex flex-col gap-4">
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <label class="flex flex-col gap-1.5">
+            <span class="font-label text-label-md text-on-surface">Mã Thiết Bị (ID)</span>
+            <input id="manual-dev-id" type="text" required placeholder="PMP-0001" class="rounded border-outline bg-surface-card font-mono text-mono-sm text-on-surface px-3 py-2">
+          </label>
+          <label class="flex flex-col gap-1.5">
+            <span class="font-label text-label-md text-on-surface">Loại Thiết Bị</span>
+            <select id="manual-dev-type" class="rounded border-outline bg-surface-card font-mono text-mono-sm text-on-surface px-3 py-2">
+              <option value="ENV_SENSOR">ENV_SENSOR</option>
+              <option value="WATER_PUMP">WATER_PUMP</option>
+              <option value="AERATOR">AERATOR</option>
+              <option value="PH_BALANCER">PH_BALANCER</option>
+              <option value="AUTO_FEEDER">AUTO_FEEDER</option>
+            </select>
+          </label>
+          <label class="flex flex-col gap-1.5 md:col-span-2">
+            <span class="font-label text-label-md text-on-surface">Tên Thiết Bị</span>
+            <input id="manual-dev-name" type="text" required placeholder="Máy Bơm Nước #1" class="rounded border-outline bg-surface-card font-body text-body-md text-on-surface px-3 py-2">
+          </label>
+          <label class="flex flex-col gap-1.5">
+            <span class="font-label text-label-md text-on-surface">Địa Chỉ IP</span>
+            <input id="manual-dev-ip" type="text" required value="127.0.0.1" class="rounded border-outline bg-surface-card font-mono text-mono-sm text-on-surface px-3 py-2">
+          </label>
+          <label class="flex flex-col gap-1.5">
+            <span class="font-label text-label-md text-on-surface">Cổng TCP</span>
+            <input id="manual-dev-port" type="number" required min="1" max="65535" value="9001" class="rounded border-outline bg-surface-card font-mono text-mono-sm text-on-surface px-3 py-2">
+          </label>
+        </div>
+      </div>
+      <footer class="flex items-center justify-end gap-3 px-6 py-4 bg-surface border-t border-outline-variant">
+        <button type="button" onclick="document.getElementById('manual-device-modal').close()" class="px-4 py-2 rounded bg-surface-card border border-outline text-on-surface hover:bg-surface-subtle font-label text-label-md cursor-pointer">Hủy</button>
+        <button type="submit" class="inline-flex items-center gap-2 px-4 py-2 rounded bg-primary text-on-primary hover:bg-on-primary-container font-label text-label-md cursor-pointer">
+          <span class="material-symbols-outlined text-body-lg" aria-hidden="true">add</span>
+          <span>Thêm Vào Ao</span>
+        </button>
+      </footer>
+    </form>
+  </dialog>
+
+  <!-- 5. Change Password Modal -->
+  <dialog id="change-pass-modal" aria-labelledby="change-pass-title" class="rounded-lg bg-surface-card text-on-surface-card border border-outline-variant shadow-xl p-0 w-full max-w-md">
+    <header class="flex items-start justify-between gap-4 px-6 py-4 border-b border-outline-variant">
+      <div class="flex flex-col gap-1">
+        <div class="flex items-center gap-2">
+          <span class="material-symbols-outlined text-primary text-title-lg" aria-hidden="true">key</span>
+          <h2 id="change-pass-title" class="font-headline text-headline-md text-on-surface">Đổi Mật Khẩu Thiết Bị</h2>
+        </div>
+        <p id="change-pass-dev-id" class="font-mono text-mono-sm text-on-surface-muted">—</p>
+      </div>
+      <button type="button" onclick="document.getElementById('change-pass-modal').close()" aria-label="Đóng hộp thoại" class="inline-flex items-center justify-center w-8 h-8 rounded text-on-surface-muted hover:text-on-surface hover:bg-surface-subtle cursor-pointer">
+        <span class="material-symbols-outlined text-title-md" aria-hidden="true">close</span>
+      </button>
+    </header>
+    <form id="change-pass-form" class="flex flex-col">
+      <div class="p-6 flex flex-col gap-4">
+        <label class="flex flex-col gap-1.5">
+          <span class="font-label text-label-md text-on-surface">Mật Khẩu Cũ</span>
+          <input id="cp-old-pass" type="password" required class="rounded border-outline bg-surface-card font-mono text-mono-sm px-3 py-2">
+        </label>
+        <label class="flex flex-col gap-1.5">
+          <span class="font-label text-label-md text-on-surface">Mật Khẩu Mới</span>
+          <input id="cp-new-pass" type="password" required minlength="4" class="rounded border-outline bg-surface-card font-mono text-mono-sm px-3 py-2">
+        </label>
+        <div id="cp-error" hidden class="px-3 py-2 rounded bg-error-container text-on-error-container border border-error/30 font-body text-body-sm"></div>
+      </div>
+      <footer class="flex items-center justify-end gap-3 px-6 py-4 bg-surface border-t border-outline-variant">
+        <button type="button" onclick="document.getElementById('change-pass-modal').close()" class="px-4 py-2 rounded bg-surface-card border border-outline text-on-surface font-label text-label-md cursor-pointer">Hủy</button>
+        <button type="submit" class="px-4 py-2 rounded bg-primary text-on-primary hover:bg-on-primary-container font-label text-label-md cursor-pointer">Cập Nhật</button>
+      </footer>
+    </form>
+  </dialog>
+
+  <script src="/app.js"></script>
+</body>
+</html>
