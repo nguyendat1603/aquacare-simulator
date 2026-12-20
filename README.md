@@ -317,7 +317,7 @@ máy cho ăn và Controller trong hai terminal:
 ./device_server --type auto_feeder --id FDR-POND-01 --port 9005 --password "$DEVICE_PASSWORD"
 ./device_client FDR-POND-01 127.0.0.1 9005
 ```
-
+#huy
 Trong phiên client, nhập `set-feed 08:00 0.5` và `set-feed 17:30 1.0`.
 Để kiểm tra mô phỏng ngay, có thể thiết lập thời điểm hiện tại theo giờ địa
 phương; mỗi lịch chỉ được kích hoạt một lần trong ngày.
