@@ -2,17 +2,47 @@
 (() => {
   'use strict';
 
+  const SETTINGS_KEY = 'aquacare_ui_settings_v1';
+
+  const defaultSettings = {
+    pollMs: 5000,
+    scanMs: 1500,
+    udpPort: 9100,
+    autoPoll: true,
+  };
+
+  function loadSettings() {
+    try {
+      const saved = JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{}');
+      return {
+        pollMs: Math.max(1000, Number(saved.pollMs) || defaultSettings.pollMs),
+        scanMs: Math.max(500, Math.min(10000, Number(saved.scanMs) || defaultSettings.scanMs)),
+        udpPort: Math.max(1, Math.min(65535, Number(saved.udpPort) || defaultSettings.udpPort)),
+        autoPoll: saved.autoPoll !== undefined ? Boolean(saved.autoPoll) : defaultSettings.autoPoll,
+      };
+    } catch (_) {
+      return { ...defaultSettings };
+    }
+  }
+
+  function saveSettings(settings) {
+    try {
+      localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
+    } catch (_) {
+      // ignore storage errors
+    }
+  }
+
   const state = {
     appId: 'APP-LOCAL',
     ponds: [],
     selectedPondId: null,
     sessions: new Map(), // key "host:port" -> session object
     logs: [],
+    seenDeviceLogs: new Set(),
     openDrawers: new Set(),
-    settings: {
-      pollMs: 3000,
-      scanMs: 1500,
-    },
+    lastScanDevices: [],
+    settings: loadSettings(),
     pollTimer: null,
     activeView: 'dashboard', // 'dashboard' | 'settings'
     authTarget: null, // { id, host, port }
@@ -21,6 +51,18 @@
   };
 
   // --- Utilities ---
+  const DEVICE_TYPE_LABELS = {
+    ENV_SENSOR: 'Cảm biến môi trường',
+    WATER_PUMP: 'Máy bơm nước',
+    AERATOR: 'Quạt sục khí',
+    PH_BALANCER: 'Bộ cân bằng pH',
+    AUTO_FEEDER: 'Máy cho ăn tự động',
+  };
+
+  function deviceTypeLabel(type) {
+    return DEVICE_TYPE_LABELS[type] || String(type || 'Không xác định');
+  }
+
   function esc(str) {
     return String(str ?? '')
       .replace(/&/g, '&amp;')
@@ -32,7 +74,7 @@
 
   function nowTs() {
     const d = new Date();
-    const p = n => String(n).padStart(2, '0');
+    const p = (n) => String(n).padStart(2, '0');
     return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
   }
 
@@ -49,8 +91,90 @@
     return null;
   }
 
+  function isDeviceConnected(sess) {
+    return Boolean(sess && sess.state === 'CONNECTED' && sess.authenticated !== false);
+  }
+
+  function deviceIsOn(dev, sess) {
+    if (isDeviceConnected(sess) && sess.status && typeof sess.status.is_on === 'boolean') {
+      return sess.status.is_on;
+    }
+    return Boolean(dev.is_on ?? dev.last_known_on ?? false);
+  }
+
   function getSelectedPond() {
-    return state.ponds.find(p => p.id === state.selectedPondId) || null;
+    return state.ponds.find((p) => p.id === state.selectedPondId) || null;
+  }
+
+  function isValidPassword(pw) {
+    return typeof pw === 'string' && pw.length >= 1 && pw.length <= 63 && /^[\x21-\x7E]+$/.test(pw) && !pw.includes('|');
+  }
+
+  function isValidTimePoint(str) {
+    const m = /^(\d{2}):(\d{2})$/.exec(str);
+    if (!m) return false;
+    const h = Number(m[1]);
+    const min = Number(m[2]);
+    return h >= 0 && h <= 23 && min >= 0 && min <= 59;
+  }
+
+  function isValidAeratorScheduleList(str) {
+    if (!str || !str.trim()) return false;
+    const parts = str.trim().split(',');
+    if (parts.length === 0 || parts.length > 8) return false;
+    for (const part of parts) {
+      const m = /^(\d{2}:\d{2})-(\d{2}:\d{2})$/.exec(part.trim());
+      if (!m) return false;
+      if (!isValidTimePoint(m[1]) || !isValidTimePoint(m[2])) return false;
+      if (m[1] >= m[2]) return false;
+    }
+    return true;
+  }
+
+  function showToast(kind, message) {
+    const container = document.getElementById('toast-container');
+    if (!container) return;
+    const styles = {
+      success: 'bg-success-container text-on-success-container border-success/40',
+      error: 'bg-error-container text-on-error-container border-error/40',
+      warning: 'bg-warning-container text-on-warning-container border-warning/40',
+      info: 'bg-ocean-navy text-on-ocean-navy border-teal-accent/50',
+    };
+    const icons = {
+      success: 'check_circle',
+      error: 'error',
+      warning: 'warning',
+      info: 'info',
+    };
+    const el = document.createElement('div');
+    el.className = `pointer-events-auto flex items-start gap-2.5 px-4 py-3 rounded-md border shadow-lg font-body text-body-sm transition-opacity duration-state-change ${styles[kind] || styles.info}`;
+    el.innerHTML = `
+      <span class="material-symbols-outlined text-title-md shrink-0" aria-hidden="true">${icons[kind] || 'info'}</span>
+      <span class="flex-1 leading-snug">${esc(message)}</span>
+    `;
+    container.appendChild(el);
+    setTimeout(() => {
+      el.style.opacity = '0';
+      setTimeout(() => el.remove(), 220);
+    }, kind === 'error' ? 4500 : 2800);
+  }
+
+  function showBoxMessage(id, kind, message) {
+    const el = document.getElementById(id);
+    if (!el) return;
+    if (!message) {
+      el.hidden = true;
+      el.textContent = '';
+      return;
+    }
+    const styles = {
+      success: 'bg-success-container text-on-success-container border-success/30',
+      error: 'bg-error-container text-on-error-container border-error/30',
+      info: 'bg-primary-container text-on-primary-container border-teal-accent/30',
+    };
+    el.className = `px-3.5 py-2.5 rounded-md font-body text-body-sm border ${styles[kind] || styles.info}`;
+    el.textContent = message;
+    el.hidden = false;
   }
 
   async function api(method, url, body) {
@@ -67,15 +191,42 @@
       data = { ok: false, error: `HTTP ${res.status}` };
     }
     if (!res.ok || data.ok === false) {
-      throw new Error(data.error || `HTTP ${res.status}`);
+      const err = new Error(data.error || `HTTP ${res.status}`);
+      err.status = res.status;
+      err.code = data.code;
+      throw err;
     }
     return data;
   }
 
-  function appendLog(cat, dev, msg, ts = nowTs()) {
+  async function handleDeviceApiError(err, dev, contextLabel) {
+    const devId = dev?.id || 'Thiết bị';
+    appendLog('ERROR', devId, `${contextLabel}: ${err.message}`);
+    showToast('error', `${contextLabel}: ${err.message}`);
+    if (err.status === 401 || err.code === 'UNAUTHENTICATED') {
+      await loadSessions();
+      renderAll();
+      if (dev) openAuthModal(dev.id, dev.ip_address, dev.tcp_port);
+    }
+  }
+
+  function appendLog(cat, dev, msg, ts = nowTs(), dedupeKey = null) {
+    if (dedupeKey) {
+      if (state.seenDeviceLogs.has(dedupeKey)) return false;
+      state.seenDeviceLogs.add(dedupeKey);
+    }
     state.logs.unshift({ ts, dev, cat, msg });
-    if (state.logs.length > 300) state.logs.length = 300;
+    if (state.logs.length > 400) state.logs.length = 400;
     renderLogs();
+    return true;
+  }
+
+  function parseDeviceLogLine(line, fallbackDevId) {
+    const m = /^\[([^\]]+)\]\s+\[([^\]]+)\]\s+\[([^\]]+)\]\s*(.*)$/.exec(line);
+    if (!m) {
+      return { ts: nowTs(), dev: fallbackDevId, cat: 'DEVICE', msg: line };
+    }
+    return { ts: m[1], dev: m[2], cat: m[3], msg: m[4] };
   }
 
   // --- Data Sync ---
@@ -87,15 +238,17 @@
       document.getElementById('settings-app-id').value = state.appId;
     } catch (err) {
       appendLog('ERROR', 'SYS-CTRL', `Không thể kết nối bridge: ${err.message}`);
+      showToast('error', `Không thể kết nối bridge: ${err.message}`);
     }
   }
 
   async function loadPonds() {
     const res = await api('GET', '/api/ponds');
     state.ponds = Array.isArray(res.ponds) ? res.ponds : [];
-    if (!state.selectedPondId || !state.ponds.some(p => p.id === state.selectedPondId)) {
+    if (!state.selectedPondId || !state.ponds.some((p) => p.id === state.selectedPondId)) {
       state.selectedPondId = state.ponds.length > 0 ? state.ponds[0].id : null;
     }
+    updateScannerPondOptions();
   }
 
   async function loadSessions() {
@@ -110,7 +263,7 @@
     }
   }
 
-  async function refreshDeviceStatus(key, silent = false) {
+  async function refreshDeviceStatus(key, silent = false, dev = null) {
     try {
       const res = await api('GET', `/api/devices/${encodeURIComponent(key)}/status`);
       const sess = state.sessions.get(key);
@@ -121,29 +274,46 @@
       renderDevicesGrid();
       renderSidebar();
       if (!silent) {
-        appendLog('SYSTEM', res.status?.id || key, `Đã đồng bộ trạng thái thiết bị (${res.status?.is_on ? 'BẬT' : 'TẮT'})`);
+        const msg = `Đã đồng bộ trạng thái (${res.status?.is_on ? 'BẬT' : 'TẮT'})`;
+        appendLog('STATUS', res.status?.id || key, msg);
+        showToast('success', `${res.status?.id || key}: ${msg}`);
       }
+      return res.status;
     } catch (err) {
-      if (!silent) appendLog('ERROR', key, `Lỗi đọc trạng thái: ${err.message}`);
+      if (!silent) {
+        await handleDeviceApiError(err, dev, 'Lỗi đọc trạng thái');
+      } else if (err.status === 401) {
+        await loadSessions();
+        renderTelemetry();
+        renderDevicesGrid();
+        renderSidebar();
+      }
+      return null;
     }
   }
 
   async function pollConnectedDevices() {
+    if (!state.settings.autoPoll) return;
     const pond = getSelectedPond();
     if (!pond) return;
     await loadSessions();
-    const sensor = (pond.devices || []).find(d => d.type === 'ENV_SENSOR');
+    const sensor = (pond.devices || []).find((d) => d.type === 'ENV_SENSOR');
     if (sensor) {
       const sess = getSession(sensor);
-      if (sess && sess.state === 'CONNECTED') {
-        await refreshDeviceStatus(sess.key, true);
+      if (isDeviceConnected(sess)) {
+        await refreshDeviceStatus(sess.key, true, sensor);
       }
     }
   }
 
   function restartPolling() {
-    if (state.pollTimer) clearInterval(state.pollTimer);
-    state.pollTimer = setInterval(pollConnectedDevices, Math.max(1000, state.settings.pollMs));
+    if (state.pollTimer) {
+      clearInterval(state.pollTimer);
+      state.pollTimer = null;
+    }
+    if (state.settings.autoPoll) {
+      state.pollTimer = setInterval(pollConnectedDevices, Math.max(1000, state.settings.pollMs));
+    }
   }
 
   // --- View Switching ---
@@ -153,12 +323,20 @@
     document.getElementById('view-settings').hidden = view !== 'settings';
     const navSettings = document.getElementById('nav-settings');
     if (view === 'settings') {
+      syncSettingsInputs();
       navSettings.classList.add('bg-ocean-navy-hover', 'border', 'border-teal-accent/50', 'text-on-ocean-navy');
       navSettings.classList.remove('text-ocean-navy-muted');
     } else {
       navSettings.classList.remove('bg-ocean-navy-hover', 'border', 'border-teal-accent/50', 'text-on-ocean-navy');
       navSettings.classList.add('text-ocean-navy-muted');
     }
+  }
+
+  function syncSettingsInputs() {
+    document.getElementById('settings-poll-ms').value = state.settings.pollMs;
+    document.getElementById('settings-scan-ms').value = state.settings.scanMs;
+    document.getElementById('settings-udp-port').value = state.settings.udpPort;
+    document.getElementById('settings-auto-poll').checked = state.settings.autoPoll;
   }
 
   // --- Rendering ---
@@ -176,6 +354,7 @@
       renderDevicesGrid();
       updateLogFilterOptions();
     } else {
+      document.title = 'AquaCare Simulator — Bộ Điều Khiển Ao Nuôi';
       document.getElementById('pond-title').textContent = 'Chưa có ao nuôi';
       document.getElementById('pond-id').textContent = '—';
       document.getElementById('pond-location').textContent = '—';
@@ -183,19 +362,32 @@
       document.getElementById('thresh-salinity').textContent = '—';
       document.getElementById('thresh-oxygen').textContent = '—';
       document.getElementById('thresh-ph').textContent = '—';
+      updateLogFilterOptions();
     }
     renderLogs();
   }
 
   function pondHasWarning(pond) {
-    const sensor = (pond.devices || []).find(d => d.type === 'ENV_SENSOR');
-    if (!sensor) return false;
-    const sess = getSession(sensor);
-    const params = sess?.status?.params;
-    if (!params) return false;
-    const o2Low = typeof params.oxygen_mg_l === 'number' && params.oxygen_mg_l < (pond.target_oxygen ?? 5.0);
-    const phBad = typeof params.ph === 'number' && (params.ph < (pond.target_ph_min ?? 7.0) || params.ph > (pond.target_ph_max ?? 8.5));
-    return o2Low || phBad;
+    const sensor = (pond.devices || []).find((d) => d.type === 'ENV_SENSOR');
+    if (sensor) {
+      const sess = getSession(sensor);
+      const params = sess?.status?.params;
+      if (params) {
+        const o2Low = typeof params.oxygen_mg_l === 'number' && params.oxygen_mg_l < (pond.target_oxygen ?? 5.0);
+        const phBad = typeof params.ph === 'number' && (params.ph < (pond.target_ph_min ?? 7.0) || params.ph > (pond.target_ph_max ?? 8.5));
+        if (o2Low || phBad) return true;
+      }
+    }
+    for (const d of pond.devices || []) {
+      if (d.type === 'PH_BALANCER') {
+        const sess = getSession(d);
+        const p = sess?.status?.params;
+        if (p && typeof p.current_ph === 'number' && typeof p.ph_min === 'number' && p.current_ph < p.ph_min) {
+          return true;
+        }
+      }
+    }
+    return false;
   }
 
   function renderSidebar() {
@@ -204,7 +396,7 @@
       nav.innerHTML = `<p class="px-2 py-2 font-body text-body-sm text-ocean-navy-muted">Chưa có ao nào.</p>`;
       return;
     }
-    nav.innerHTML = state.ponds.map(p => {
+    nav.innerHTML = state.ponds.map((p) => {
       const active = p.id === state.selectedPondId && state.activeView === 'dashboard';
       const warn = pondHasWarning(p);
       const dotClass = warn ? 'bg-warning' : 'bg-success';
@@ -229,7 +421,7 @@
       `;
     }).join('');
 
-    nav.querySelectorAll('.pond-nav-btn').forEach(btn => {
+    nav.querySelectorAll('.pond-nav-btn').forEach((btn) => {
       btn.addEventListener('click', () => {
         state.selectedPondId = btn.dataset.pondId;
         switchView('dashboard');
@@ -281,13 +473,13 @@
     document.getElementById('kpi-oxygen-target').textContent = `Mục tiêu: ≥ ${targetO2.toFixed(1)} mg/L`;
     document.getElementById('kpi-ph-target').textContent = `Mục tiêu: ${targetPhMin.toFixed(1)} – ${targetPhMax.toFixed(1)}`;
 
-    const sensor = (p.devices || []).find(d => d.type === 'ENV_SENSOR');
+    const sensor = (p.devices || []).find((d) => d.type === 'ENV_SENSOR');
     const badgeEl = document.getElementById('sensor-badge');
     const statusEl = document.getElementById('sensor-status-badge');
     const actionsEl = document.getElementById('sensor-actions');
 
     if (!sensor) {
-      badgeEl.textContent = 'ENV_SENSOR · Chưa gán';
+      badgeEl.textContent = `${deviceTypeLabel('ENV_SENSOR')} · Chưa gán`;
       actionsEl.innerHTML = '';
       statusEl.className = 'inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-surface-subtle text-on-surface-muted';
       statusEl.innerHTML = `<span class="w-2 h-2 rounded-full bg-on-surface-muted"></span><span class="font-label text-label-sm">CHƯA CÓ CẢM BIẾN</span>`;
@@ -304,39 +496,105 @@
     }
 
     const sess = getSession(sensor);
-    const connected = sess && sess.state === 'CONNECTED';
-    const isOn = connected ? Boolean(sess.status?.is_on) : Boolean(sensor.is_on);
+    const connected = isDeviceConnected(sess);
+    const isOn = deviceIsOn(sensor, sess);
     const key = sess ? sess.key : deviceKey(sensor);
 
-    badgeEl.textContent = `ENV_SENSOR · ${sensor.id} · ${sensor.ip_address}:${sensor.tcp_port}`;
-    actionsEl.innerHTML = connected
-      ? `
-        <button type="button" data-action="sensor-refresh" data-key="${esc(key)}" title="Đọc dữ liệu ngay" class="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-surface-card border border-outline text-on-surface hover:bg-surface-subtle font-label text-label-sm cursor-pointer">
-          <span class="material-symbols-outlined text-body-md">refresh</span><span>Đọc Ngay</span>
+    badgeEl.textContent = `${deviceTypeLabel(sensor.type)} · ${sensor.id} · ${sensor.ip_address}:${sensor.tcp_port}` +
+      (connected && sess.token_prefix ? ` · token ${sess.token_prefix}` : '');
+
+    actionsEl.innerHTML = `
+      <div class="flex items-center gap-1.5 mr-1">
+        <span class="font-mono text-mono-sm ${isOn ? 'text-success' : 'text-on-surface-muted'}">${isOn ? 'BẬT' : 'TẮT'}</span>
+        <button type="button" role="switch" aria-checked="${isOn}" data-action="sensor-power" title="Bật/Tắt cảm biến" class="relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent ${isOn ? 'bg-success' : 'bg-outline'} transition-colors duration-state-change">
+          <span class="pointer-events-none inline-block h-5 w-5 transform rounded-full bg-surface-card shadow-sm transition-transform duration-state-change ${isOn ? 'translate-x-5' : 'translate-x-0'}"></span>
         </button>
-        <button type="button" data-action="sensor-disconnect" data-key="${esc(key)}" title="Ngắt kết nối" class="inline-flex items-center justify-center w-7 h-7 rounded bg-surface-subtle text-on-surface-muted hover:text-error cursor-pointer">
-          <span class="material-symbols-outlined text-body-md">link_off</span>
-        </button>
-      `
-      : `
-        <button type="button" data-action="sensor-connect" data-id="${esc(sensor.id)}" data-ip="${esc(sensor.ip_address)}" data-port="${esc(sensor.tcp_port)}" class="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-primary text-on-primary hover:bg-on-primary-container font-label text-label-sm cursor-pointer">
-          <span class="material-symbols-outlined text-body-md">lan</span><span>Kết Nối Cảm Biến</span>
-        </button>
-      `;
+      </div>
+      ${connected
+        ? `
+          <button type="button" data-action="sensor-refresh" title="Đọc thông số ngay (GET_STATUS)" class="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-surface-card border border-outline text-on-surface hover:bg-surface-subtle font-label text-label-sm cursor-pointer">
+            <span class="material-symbols-outlined text-body-md">refresh</span><span>Đọc Ngay</span>
+          </button>
+          <button type="button" data-action="sensor-disconnect" title="Ngắt kết nối" class="inline-flex items-center justify-center w-8 h-8 rounded bg-surface-subtle text-on-surface-muted hover:text-error hover:bg-error-container cursor-pointer">
+            <span class="material-symbols-outlined text-body-lg">link_off</span>
+          </button>
+        `
+        : `
+          <button type="button" data-action="sensor-connect" class="inline-flex items-center gap-1 px-3 py-1 rounded bg-primary text-on-primary hover:bg-on-primary-container font-label text-label-sm cursor-pointer">
+            <span class="material-symbols-outlined text-body-md">lan</span><span>Kết Nối Cảm Biến</span>
+          </button>
+        `
+      }
+      <button type="button" data-action="sensor-detail" title="Xem chi tiết INFO & STATUS" class="inline-flex items-center justify-center w-8 h-8 rounded bg-surface-subtle text-on-surface-muted hover:text-on-surface hover:bg-outline-variant cursor-pointer">
+        <span class="material-symbols-outlined text-body-lg">info</span>
+      </button>
+      <button type="button" data-action="sensor-pass" title="Đổi mật khẩu" class="inline-flex items-center justify-center w-8 h-8 rounded bg-surface-subtle text-on-surface-muted hover:text-on-surface hover:bg-outline-variant cursor-pointer">
+        <span class="material-symbols-outlined text-body-lg">key</span>
+      </button>
+      <button type="button" data-action="sensor-logs" title="Xem nhật ký" class="inline-flex items-center justify-center w-8 h-8 rounded bg-surface-subtle text-on-surface-muted hover:text-on-surface hover:bg-outline-variant cursor-pointer">
+        <span class="material-symbols-outlined text-body-lg">terminal</span>
+      </button>
+      <button type="button" data-action="sensor-remove" title="Gỡ khỏi ao" class="inline-flex items-center justify-center w-8 h-8 rounded bg-surface-subtle text-on-surface-muted hover:text-error hover:bg-error-container cursor-pointer">
+        <span class="material-symbols-outlined text-body-lg">delete_outline</span>
+      </button>
+    `;
 
     actionsEl.querySelector('[data-action="sensor-connect"]')?.addEventListener('click', () => {
       openAuthModal(sensor.id, sensor.ip_address, sensor.tcp_port);
     });
     actionsEl.querySelector('[data-action="sensor-refresh"]')?.addEventListener('click', () => {
-      refreshDeviceStatus(key, false);
+      refreshDeviceStatus(key, false, sensor);
     });
     actionsEl.querySelector('[data-action="sensor-disconnect"]')?.addEventListener('click', () => {
       disconnectDevice(key, sensor.id);
     });
+    actionsEl.querySelector('[data-action="sensor-power"]')?.addEventListener('click', async () => {
+      if (!connected) {
+        showToast('warning', 'Cần kết nối & xác thực cảm biến trước khi bật/tắt.');
+        openAuthModal(sensor.id, sensor.ip_address, sensor.tcp_port);
+        return;
+      }
+      const nextPower = isOn ? 'OFF' : 'ON';
+      try {
+        const res = await api('POST', `/api/devices/${encodeURIComponent(sess.key)}/power`, { power: nextPower });
+        if (res.status) sess.status = res.status;
+        sensor.last_known_on = nextPower === 'ON';
+        appendLog('CONTROL', sensor.id, `Đã chuyển nguồn cảm biến sang ${nextPower === 'ON' ? 'BẬT' : 'TẮT'}`);
+        showToast('success', `${sensor.id}: ${nextPower === 'ON' ? 'Đã BẬT' : 'Đã TẮT'}`);
+        renderTelemetry();
+      } catch (err) {
+        await handleDeviceApiError(err, sensor, 'Lỗi bật/tắt cảm biến');
+      }
+    });
+    actionsEl.querySelector('[data-action="sensor-detail"]')?.addEventListener('click', () => {
+      openDeviceDetailModal(sensor, sess);
+    });
+    actionsEl.querySelector('[data-action="sensor-pass"]')?.addEventListener('click', () => {
+      if (!connected) {
+        showToast('warning', 'Cần kết nối cảm biến trước khi đổi mật khẩu.');
+        openAuthModal(sensor.id, sensor.ip_address, sensor.tcp_port);
+        return;
+      }
+      openChangePassModal(sensor.id, sess.key);
+    });
+    actionsEl.querySelector('[data-action="sensor-logs"]')?.addEventListener('click', async () => {
+      document.getElementById('log-device-filter').value = sensor.id;
+      toggleLogsPanel(true);
+      document.getElementById('activity-logs-panel').scrollIntoView({ behavior: 'smooth' });
+      if (connected) {
+        await fetchDeviceLogs(sess.key, sensor.id, sensor);
+      } else {
+        showToast('warning', 'Cần kết nối cảm biến để tải nhật ký từ thiết bị.');
+      }
+      renderLogs();
+    });
+    actionsEl.querySelector('[data-action="sensor-remove"]')?.addEventListener('click', async () => {
+      await removeDeviceFromPond(p, sensor.id);
+    });
 
     if (connected) {
       statusEl.className = 'inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-success-container text-on-success-container';
-      statusEl.innerHTML = `<span class="w-2 h-2 rounded-full bg-success"></span><span class="font-label text-label-sm">ĐÃ KẾT NỐI · ${isOn ? 'BẬT' : 'TẮT'}</span>`;
+      statusEl.innerHTML = `<span class="w-2 h-2 rounded-full bg-success"></span><span class="font-label text-label-sm">ĐÃ KẾT NỐI</span>`;
     } else {
       statusEl.className = 'inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-surface-subtle text-on-surface-muted';
       statusEl.innerHTML = `<span class="w-2 h-2 rounded-full bg-on-surface-muted"></span><span class="font-label text-label-sm">CHƯA KẾT NỐI</span>`;
@@ -379,8 +637,8 @@
     if (!pond) return;
 
     const allDevices = pond.devices || [];
-    const primarySensor = allDevices.find(d => d.type === 'ENV_SENSOR');
-    const gridDevices = allDevices.filter(d => d !== primarySensor);
+    const primarySensor = allDevices.find((d) => d.type === 'ENV_SENSOR');
+    const gridDevices = allDevices.filter((d) => d !== primarySensor);
 
     countEl.textContent = `${gridDevices.length} thiết bị điều khiển đã gán`;
 
@@ -394,20 +652,23 @@
       return;
     }
 
-    grid.innerHTML = gridDevices.map(dev => renderDeviceCard(dev)).join('');
+    grid.innerHTML = gridDevices.map((dev) => renderDeviceCard(dev)).join('');
     bindDeviceCardEvents(grid, gridDevices);
   }
 
   function renderDeviceCard(dev) {
     const sess = getSession(dev);
-    const connected = sess && sess.state === 'CONNECTED';
+    const connected = isDeviceConnected(sess);
     const key = sess ? sess.key : deviceKey(dev);
-    const isOn = connected ? Boolean(sess.status?.is_on) : Boolean(dev.is_on);
+    const isOn = deviceIsOn(dev, sess);
     const params = sess?.status?.params || {};
     const drawerOpen = state.openDrawers.has(key);
 
     const connBadge = connected
-      ? `<span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-success-container text-on-success-container"><span class="w-1.5 h-1.5 rounded-full bg-success"></span><span class="font-label text-label-sm">ĐÃ KẾT NỐI</span></span>`
+      ? `<div class="flex flex-wrap items-center gap-2">
+           <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-success-container text-on-success-container"><span class="w-1.5 h-1.5 rounded-full bg-success"></span><span class="font-label text-label-sm">ĐÃ KẾT NỐI</span></span>
+           ${sess.token_prefix ? `<span title="Token phiên xác thực" class="px-2 py-0.5 rounded bg-surface-subtle border border-outline-variant font-mono text-mono-sm text-on-surface-muted">token ${esc(sess.token_prefix)}</span>` : ''}
+         </div>`
       : `<span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-surface-subtle text-on-surface-muted"><span class="w-1.5 h-1.5 rounded-full bg-on-surface-muted"></span><span class="font-label text-label-sm">CHƯA KẾT NỐI</span></span>`;
 
     let bodyHtml = '';
@@ -415,44 +676,44 @@
 
     if (dev.type === 'WATER_PUMP') {
       footerBtnLabel = 'Cấu Hình Bơm';
-      const v = params.flow_rate_m3_per_h ?? 0;
-      const t = params.duration_hours ?? 0;
+      const v = params.flow_rate_m3_per_h;
+      const t = params.duration_hours;
       bodyHtml = `
         <div class="grid grid-cols-2 gap-3 bg-surface rounded p-3 border border-outline-variant">
           <div class="flex flex-col gap-0.5">
             <span class="font-body text-body-sm text-on-surface-muted">Lưu Lượng (V)</span>
-            <span class="font-mono text-mono-md text-on-surface tabular-nums">${Number(v).toFixed(1)} m³/h</span>
+            <span class="font-mono text-mono-md text-on-surface tabular-nums">${v !== undefined ? `${Number(v).toFixed(1)} m³/h` : '--'}</span>
           </div>
           <div class="flex flex-col gap-0.5">
             <span class="font-body text-body-sm text-on-surface-muted">Thời Gian (T)</span>
-            <span class="font-mono text-mono-md text-on-surface tabular-nums">${Number(t).toFixed(1)} h</span>
+            <span class="font-mono text-mono-md text-on-surface tabular-nums">${t !== undefined ? `${Number(t).toFixed(1)} h` : '--'}</span>
           </div>
         </div>
         <div data-drawer="${esc(key)}" ${drawerOpen ? '' : 'hidden'} class="bg-surface-subtle rounded p-3 border border-outline flex flex-wrap items-end gap-3">
           <label class="flex flex-col gap-1">
             <span class="font-label text-label-sm text-on-surface">Lưu lượng V (m³/h)</span>
-            <input data-field="pump-v" type="number" step="0.5" min="0" value="${Number(v) || 12.5}" class="w-28 rounded border-outline bg-surface-card font-mono text-mono-sm px-2.5 py-1.5">
+            <input data-field="pump-v" type="number" step="0.5" min="0.1" max="10000" value="${Number(v) || 12.5}" class="w-28 rounded border-outline bg-surface-card font-mono text-mono-sm px-2.5 py-1.5">
           </label>
           <label class="flex flex-col gap-1">
             <span class="font-label text-label-sm text-on-surface">Thời gian T (h)</span>
-            <input data-field="pump-t" type="number" step="0.5" min="0" value="${Number(t) || 2.0}" class="w-24 rounded border-outline bg-surface-card font-mono text-mono-sm px-2.5 py-1.5">
+            <input data-field="pump-t" type="number" step="0.5" min="0.1" max="168" value="${Number(t) || 2.0}" class="w-24 rounded border-outline bg-surface-card font-mono text-mono-sm px-2.5 py-1.5">
           </label>
           <button type="button" data-action="save-pump" data-key="${esc(key)}" class="px-3 py-1.5 rounded bg-primary text-on-primary hover:bg-on-primary-container font-label text-label-md cursor-pointer">Áp Dụng</button>
         </div>
       `;
     } else if (dev.type === 'AERATOR') {
       footerBtnLabel = 'Cấu Hình Quạt';
-      const rpm = params.speed_rpm ?? 0;
+      const rpm = params.speed_rpm;
       const scheds = Array.isArray(params.schedules) ? params.schedules : [];
-      const schedStr = scheds.map(s => `${s.start}-${s.end}`).join(',');
+      const schedStr = scheds.map((s) => `${s.start}-${s.end}`).join(',');
       const pills = scheds.length
-        ? scheds.map(s => `<span class="px-2.5 py-0.5 rounded-full bg-surface-card border border-outline-variant font-mono text-mono-sm text-on-surface tabular-nums">${esc(s.start)}–${esc(s.end)}</span>`).join('')
-        : `<span class="font-body text-body-sm text-on-surface-muted">Chưa có lịch chạy</span>`;
+        ? scheds.map((s) => `<span class="px-2.5 py-0.5 rounded-full bg-surface-card border border-outline-variant font-mono text-mono-sm text-on-surface tabular-nums">${esc(s.start)}–${esc(s.end)}</span>`).join('')
+        : `<span class="font-body text-body-sm text-on-surface-muted">${connected ? 'Chưa có lịch chạy' : 'Kết nối để xem lịch'}</span>`;
       bodyHtml = `
         <div class="bg-surface rounded p-3 border border-outline-variant flex flex-col gap-2.5">
           <div class="flex items-center justify-between">
             <span class="font-body text-body-sm text-on-surface-muted">Tốc Độ Quay (C)</span>
-            <span class="font-mono text-mono-md text-on-surface tabular-nums">${rpm} rpm</span>
+            <span class="font-mono text-mono-md text-on-surface tabular-nums">${rpm !== undefined ? `${rpm} rpm` : '--'}</span>
           </div>
           <div class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-outline-variant">
             <div class="flex flex-wrap items-center gap-1.5">${pills}</div>
@@ -463,11 +724,11 @@
           <div class="flex flex-wrap items-end gap-3">
             <label class="flex flex-col gap-1">
               <span class="font-label text-label-sm text-on-surface">Tốc độ C (rpm)</span>
-              <input data-field="aer-rpm" type="number" step="10" min="0" value="${rpm || 150}" class="w-28 rounded border-outline bg-surface-card font-mono text-mono-sm px-2.5 py-1.5">
+              <input data-field="aer-rpm" type="number" step="10" min="1" max="10000" value="${Number(rpm) || 150}" class="w-28 rounded border-outline bg-surface-card font-mono text-mono-sm px-2.5 py-1.5">
             </label>
             <label class="flex-1 min-w-[200px] flex flex-col gap-1">
-              <span class="font-label text-label-sm text-on-surface">Khung giờ (tối đa 8, cách nhau dấu phẩy)</span>
-              <input data-field="aer-sched" type="text" placeholder="05:00-07:30,17:30-19:30" value="${esc(schedStr)}" class="w-full rounded border-outline bg-surface-card font-mono text-mono-sm px-2.5 py-1.5">
+              <span class="font-label text-label-sm text-on-surface">Khung giờ (HH:MM-HH:MM, tối đa 8)</span>
+              <input data-field="aer-sched" type="text" placeholder="05:00-07:30,17:30-19:30" value="${esc(schedStr || '05:00-07:00,17:00-19:00')}" class="w-full rounded border-outline bg-surface-card font-mono text-mono-sm px-2.5 py-1.5">
             </label>
             <button type="button" data-action="save-aerator" data-key="${esc(key)}" class="px-3 py-1.5 rounded bg-primary text-on-primary hover:bg-on-primary-container font-label text-label-md cursor-pointer">Áp Dụng</button>
           </div>
@@ -475,47 +736,49 @@
       `;
     } else if (dev.type === 'PH_BALANCER') {
       footerBtnLabel = 'Cấu Hình pH';
-      const wca = params.lime_kg ?? 0;
-      const phMin = params.ph_min ?? 7.0;
-      const curPh = params.current_ph ?? 7.4;
+      const wca = params.lime_kg;
+      const phMin = params.ph_min;
+      const curPh = params.current_ph;
+      const belowMin = curPh !== undefined && phMin !== undefined && curPh < phMin;
       bodyHtml = `
         <div class="grid grid-cols-3 gap-3 bg-surface rounded p-3 border border-outline-variant">
           <div class="flex flex-col gap-0.5">
             <span class="font-body text-body-sm text-on-surface-muted">Lượng Vôi (Wca)</span>
-            <span class="font-mono text-mono-md text-on-surface tabular-nums">${Number(wca).toFixed(1)} kg</span>
+            <span class="font-mono text-mono-md text-on-surface tabular-nums">${wca !== undefined ? `${Number(wca).toFixed(1)} kg` : '--'}</span>
           </div>
           <div class="flex flex-col gap-0.5">
             <span class="font-body text-body-sm text-on-surface-muted">Tối thiểu (pHmin)</span>
-            <span class="font-mono text-mono-md text-on-surface tabular-nums">${Number(phMin).toFixed(1)}</span>
+            <span class="font-mono text-mono-md text-on-surface tabular-nums">${phMin !== undefined ? Number(phMin).toFixed(1) : '--'}</span>
           </div>
           <div class="flex flex-col gap-0.5">
             <span class="font-body text-body-sm text-on-surface-muted">pH Hiện Tại</span>
-            <span class="font-mono text-mono-md ${curPh < phMin ? 'text-warning' : 'text-success'} tabular-nums">${Number(curPh).toFixed(2)}</span>
+            <span class="font-mono text-mono-md ${belowMin ? 'text-warning' : 'text-success'} tabular-nums">${curPh !== undefined ? Number(curPh).toFixed(2) : '--'}</span>
           </div>
         </div>
+        ${belowMin ? `<div class="px-3 py-1.5 rounded bg-warning-container text-on-warning-container border border-warning/30 font-label text-label-sm">Cảnh báo: pH hiện tại thấp hơn pHmin — cần phun ${Number(wca).toFixed(1)} kg vôi bột!</div>` : ''}
         <div data-drawer="${esc(key)}" ${drawerOpen ? '' : 'hidden'} class="bg-surface-subtle rounded p-3 border border-outline flex flex-wrap items-end gap-3">
           <label class="flex flex-col gap-1">
             <span class="font-label text-label-sm text-on-surface">Vôi Wca (kg)</span>
-            <input data-field="ph-wca" type="number" step="0.5" min="0" value="${Number(wca) || 2.5}" class="w-24 rounded border-outline bg-surface-card font-mono text-mono-sm px-2.5 py-1.5">
+            <input data-field="ph-wca" type="number" step="0.5" min="0.1" max="1000" value="${Number(wca) || 2.5}" class="w-24 rounded border-outline bg-surface-card font-mono text-mono-sm px-2.5 py-1.5">
           </label>
           <label class="flex flex-col gap-1">
             <span class="font-label text-label-sm text-on-surface">pHmin</span>
-            <input data-field="ph-min" type="number" step="0.1" min="0" max="14" value="${Number(phMin) || 7.0}" class="w-24 rounded border-outline bg-surface-card font-mono text-mono-sm px-2.5 py-1.5">
+            <input data-field="ph-min" type="number" step="0.1" min="0.1" max="14" value="${Number(phMin) || 7.0}" class="w-24 rounded border-outline bg-surface-card font-mono text-mono-sm px-2.5 py-1.5">
           </label>
           <label class="flex flex-col gap-1">
             <span class="font-label text-label-sm text-on-surface">pH hiện tại (tùy chọn)</span>
-            <input data-field="ph-cur" type="number" step="0.1" min="0" max="14" value="${Number(curPh) || 7.4}" class="w-24 rounded border-outline bg-surface-card font-mono text-mono-sm px-2.5 py-1.5">
+            <input data-field="ph-cur" type="number" step="0.1" min="0" max="14" value="${curPh !== undefined ? Number(curPh) : ''}" placeholder="Giữ nguyên" class="w-28 rounded border-outline bg-surface-card font-mono text-mono-sm px-2.5 py-1.5">
           </label>
           <button type="button" data-action="save-ph" data-key="${esc(key)}" class="px-3 py-1.5 rounded bg-primary text-on-primary hover:bg-on-primary-container font-label text-label-md cursor-pointer">Áp Dụng</button>
         </div>
       `;
     } else if (dev.type === 'AUTO_FEEDER') {
-      footerBtnLabel = 'Sửa Lịch';
+      footerBtnLabel = 'Thêm / Sửa Lịch';
       const scheds = Array.isArray(params.schedules) ? params.schedules : [];
       const manualCount = params.manual_count ?? 0;
       const pills = scheds.length
-        ? scheds.map(s => `<span class="px-2.5 py-1 rounded bg-surface-card border border-outline-variant font-mono text-mono-sm text-on-surface tabular-nums">${esc(s.time)} → ${Number(s.amount_kg).toFixed(1)} kg</span>`).join('')
-        : `<span class="font-body text-body-sm text-on-surface-muted">Chưa có lịch cho ăn</span>`;
+        ? scheds.map((s) => `<button type="button" data-action="edit-feed-pill" data-key="${esc(key)}" data-time="${esc(s.time)}" data-wf="${esc(s.amount_kg)}" title="Nhấn để sửa lịch này" class="px-2.5 py-1 rounded bg-surface-card border border-outline-variant hover:border-teal-accent font-mono text-mono-sm text-on-surface tabular-nums cursor-pointer">${esc(s.time)} → ${Number(s.amount_kg).toFixed(1)} kg</button>`).join('')
+        : `<span class="font-body text-body-sm text-on-surface-muted">${connected ? 'Chưa có lịch cho ăn' : 'Kết nối để xem lịch'}</span>`;
       bodyHtml = `
         <div class="bg-surface rounded p-3 border border-outline-variant flex flex-col gap-2">
           <div class="flex items-center justify-between">
@@ -527,7 +790,7 @@
         <div class="flex flex-wrap items-center justify-between gap-2 bg-primary-container/60 border border-teal-accent/30 rounded p-2.5">
           <div class="flex items-center gap-2">
             <span class="font-label text-label-sm text-on-primary-container">Wf (kg)</span>
-            <input data-field="feed-now-wf" type="number" step="0.5" value="1.0" min="0.1" class="w-20 rounded border-outline bg-surface-card font-mono text-mono-sm px-2 py-1">
+            <input data-field="feed-now-wf" type="number" step="0.5" value="1.0" min="0.1" max="1000" class="w-20 rounded border-outline bg-surface-card font-mono text-mono-sm px-2 py-1">
             <button type="button" data-action="feed-now" data-key="${esc(key)}" class="inline-flex items-center gap-1 px-3 py-1.5 rounded bg-primary text-on-primary hover:bg-on-primary-container font-label text-label-sm cursor-pointer">Cho Ăn Ngay</button>
           </div>
           <span class="px-2 py-0.5 rounded-full bg-surface-card border border-outline-variant font-mono text-mono-sm text-on-surface tabular-nums">${manualCount} lần thủ công</span>
@@ -535,13 +798,13 @@
         <div data-drawer="${esc(key)}" ${drawerOpen ? '' : 'hidden'} class="bg-surface-subtle rounded p-3 border border-outline flex flex-wrap items-end gap-3">
           <label class="flex flex-col gap-1">
             <span class="font-label text-label-sm text-on-surface">Giờ cho ăn (HH:MM)</span>
-            <input data-field="feed-time" type="text" placeholder="07:00" value="07:00" class="w-28 rounded border-outline bg-surface-card font-mono text-mono-sm px-2.5 py-1.5">
+            <input data-field="feed-time" type="time" value="08:00" class="w-32 rounded border-outline bg-surface-card font-mono text-mono-sm px-2.5 py-1.5">
           </label>
           <label class="flex flex-col gap-1">
             <span class="font-label text-label-sm text-on-surface">Lượng thức ăn Wf (kg)</span>
-            <input data-field="feed-wf" type="number" step="0.5" min="0.1" value="1.5" class="w-28 rounded border-outline bg-surface-card font-mono text-mono-sm px-2.5 py-1.5">
+            <input data-field="feed-wf" type="number" step="0.5" min="0.1" max="1000" value="1.5" class="w-28 rounded border-outline bg-surface-card font-mono text-mono-sm px-2.5 py-1.5">
           </label>
-          <button type="button" data-action="save-feed" data-key="${esc(key)}" class="px-3 py-1.5 rounded bg-primary text-on-primary hover:bg-on-primary-container font-label text-label-md cursor-pointer">Thêm Lịch</button>
+          <button type="button" data-action="save-feed" data-key="${esc(key)}" class="px-3 py-1.5 rounded bg-primary text-on-primary hover:bg-on-primary-container font-label text-label-md cursor-pointer">Lưu Lịch</button>
         </div>
       `;
     } else {
@@ -566,7 +829,7 @@
             <div class="flex flex-col gap-1 min-w-0">
               <div class="flex flex-wrap items-center gap-2">
                 <h3 class="font-title text-title-md text-on-surface truncate">${esc(dev.name || dev.id)}</h3>
-                <span class="px-2 py-0.5 rounded bg-primary-container text-on-primary-container font-label text-label-sm">${esc(dev.type)}</span>
+                <span class="px-2 py-0.5 rounded bg-primary-container text-on-primary-container font-label text-label-sm">${esc(deviceTypeLabel(dev.type))}</span>
               </div>
               <p class="font-mono text-mono-sm text-on-surface-muted tabular-nums">${esc(dev.id)} · ${esc(dev.ip_address)}:${esc(dev.tcp_port)}</p>
             </div>
@@ -575,6 +838,9 @@
                 ? `<button type="button" data-action="disconnect" data-key="${esc(key)}" title="Ngắt kết nối" class="inline-flex items-center justify-center w-8 h-8 rounded bg-surface-subtle text-on-surface-muted hover:text-error hover:bg-error-container cursor-pointer"><span class="material-symbols-outlined text-body-lg">link_off</span></button>`
                 : `<button type="button" data-action="connect" data-key="${esc(key)}" title="Kết nối / Xác thực" class="inline-flex items-center justify-center w-8 h-8 rounded bg-primary-container text-on-primary-container hover:bg-primary hover:text-on-primary cursor-pointer"><span class="material-symbols-outlined text-body-lg">lan</span></button>`
               }
+              <button type="button" data-action="detail" data-key="${esc(key)}" title="Xem chi tiết INFO & STATUS" class="inline-flex items-center justify-center w-8 h-8 rounded bg-surface-subtle text-on-surface-muted hover:text-on-surface hover:bg-outline-variant cursor-pointer">
+                <span class="material-symbols-outlined text-body-lg">info</span>
+              </button>
               <button type="button" data-action="change-pass" data-key="${esc(key)}" title="Đổi mật khẩu" class="inline-flex items-center justify-center w-8 h-8 rounded bg-surface-subtle text-on-surface-muted hover:text-on-surface hover:bg-outline-variant cursor-pointer">
                 <span class="material-symbols-outlined text-body-lg">key</span>
               </button>
@@ -587,11 +853,11 @@
             </div>
           </header>
 
-          <div class="flex items-center justify-between gap-3">
+          <div class="flex flex-wrap items-center justify-between gap-3">
             ${connBadge}
             <div class="flex items-center gap-2">
               <span class="font-mono text-mono-sm ${isOn ? 'text-success' : 'text-on-surface-muted'}">${isOn ? 'BẬT' : 'TẮT'}</span>
-              <button type="button" role="switch" aria-checked="${isOn}" data-action="toggle-power" data-key="${esc(key)}" class="relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent ${isOn ? 'bg-success' : 'bg-outline'} transition-colors duration-state-change">
+              <button type="button" role="switch" aria-checked="${isOn}" title="Bật/Tắt trực tiếp thiết bị" data-action="toggle-power" data-key="${esc(key)}" class="relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent ${isOn ? 'bg-success' : 'bg-outline'} transition-colors duration-state-change">
                 <span class="pointer-events-none inline-block h-5 w-5 transform rounded-full bg-surface-card shadow-sm transition-transform duration-state-change ${isOn ? 'translate-x-5' : 'translate-x-0'}"></span>
               </button>
             </div>
@@ -600,7 +866,11 @@
           ${bodyHtml}
         </div>
 
-        <footer class="flex items-center justify-end pt-2 border-t border-outline-variant">
+        <footer class="flex items-center justify-between gap-2 pt-2 border-t border-outline-variant">
+          ${connected
+            ? `<button type="button" data-action="refresh-status" data-key="${esc(key)}" class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded bg-surface-subtle text-on-surface-muted hover:text-on-surface font-label text-label-sm cursor-pointer"><span class="material-symbols-outlined text-body-md">refresh</span><span>Làm Mới</span></button>`
+            : `<button type="button" data-action="connect" data-key="${esc(key)}" class="inline-flex items-center gap-1 px-3 py-1.5 rounded bg-primary text-on-primary hover:bg-on-primary-container font-label text-label-sm cursor-pointer"><span class="material-symbols-outlined text-body-md">lan</span><span>Kết Nối</span></button>`
+          }
           <button type="button" data-action="${dev.type === 'ENV_SENSOR' ? 'refresh-status' : 'toggle-drawer'}" data-key="${esc(key)}" class="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded bg-surface-card border border-outline text-on-surface hover:bg-surface-subtle transition-colors duration-state-change cursor-pointer">
             <span class="material-symbols-outlined text-body-md">${dev.type === 'AUTO_FEEDER' ? 'calendar_clock' : 'tune'}</span>
             <span class="font-label text-label-md">${footerBtnLabel}</span>
@@ -610,30 +880,55 @@
     `;
   }
 
-  function bindDeviceCardEvents(grid, devices) {
-    const devByKey = new Map(devices.map(d => [deviceKey(d), d]));
+  async function removeDeviceFromPond(pond, devId) {
+    try {
+      await api('DELETE', `/api/ponds/${encodeURIComponent(pond.id)}/devices/${encodeURIComponent(devId)}`);
+      await loadPonds();
+      appendLog('SYSTEM', devId, `Đã gỡ thiết bị khỏi ${pond.name}`);
+      showToast('info', `Đã gỡ ${devId} khỏi ${pond.name}`);
+      renderAll();
+    } catch (err) {
+      appendLog('ERROR', devId, `Lỗi gỡ thiết bị: ${err.message}`);
+      showToast('error', `Lỗi gỡ thiết bị: ${err.message}`);
+    }
+  }
 
-    grid.querySelectorAll('[data-action="connect"]').forEach(btn => {
+  function bindDeviceCardEvents(grid, devices) {
+    const devByKey = new Map();
+    for (const d of devices) {
+      devByKey.set(deviceKey(d), d);
+      const sess = getSession(d);
+      if (sess) devByKey.set(sess.key, d);
+    }
+
+    grid.querySelectorAll('[data-action="connect"]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const d = devByKey.get(btn.dataset.key);
         if (d) openAuthModal(d.id, d.ip_address, d.tcp_port);
       });
     });
 
-    grid.querySelectorAll('[data-action="disconnect"]').forEach(btn => {
+    grid.querySelectorAll('[data-action="disconnect"]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const d = devByKey.get(btn.dataset.key);
         disconnectDevice(btn.dataset.key, d?.id || btn.dataset.key);
       });
     });
 
-    grid.querySelectorAll('[data-action="toggle-power"]').forEach(btn => {
+    grid.querySelectorAll('[data-action="detail"]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const d = devByKey.get(btn.dataset.key);
+        if (d) openDeviceDetailModal(d, getSession(d));
+      });
+    });
+
+    grid.querySelectorAll('[data-action="toggle-power"]').forEach((btn) => {
       btn.addEventListener('click', async () => {
         const key = btn.dataset.key;
         const d = devByKey.get(key);
         const sess = d ? getSession(d) : null;
-        if (!sess || sess.state !== 'CONNECTED') {
-          appendLog('ERROR', d?.id || key, 'Cần kết nối & xác thực thiết bị trước khi bật/tắt nguồn.');
+        if (!isDeviceConnected(sess)) {
+          showToast('warning', 'Cần kết nối & xác thực thiết bị trước khi bật/tắt nguồn.');
           if (d) openAuthModal(d.id, d.ip_address, d.tcp_port);
           return;
         }
@@ -641,15 +936,17 @@
         try {
           const res = await api('POST', `/api/devices/${encodeURIComponent(sess.key)}/power`, { power: nextPower });
           if (res.status) sess.status = res.status;
+          d.last_known_on = nextPower === 'ON';
           appendLog('CONTROL', d.id, `Đã chuyển trạng thái nguồn sang ${nextPower === 'ON' ? 'BẬT' : 'TẮT'}`);
+          showToast('success', `${d.id}: Đã ${nextPower === 'ON' ? 'BẬT' : 'TẮT'}`);
           renderDevicesGrid();
         } catch (err) {
-          appendLog('ERROR', d.id, `Lỗi bật/tắt nguồn: ${err.message}`);
+          await handleDeviceApiError(err, d, 'Lỗi bật/tắt nguồn');
         }
       });
     });
 
-    grid.querySelectorAll('[data-action="toggle-drawer"]').forEach(btn => {
+    grid.querySelectorAll('[data-action="toggle-drawer"]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const key = btn.dataset.key;
         if (state.openDrawers.has(key)) state.openDrawers.delete(key);
@@ -658,16 +955,40 @@
       });
     });
 
-    grid.querySelectorAll('[data-action="refresh-status"]').forEach(btn => {
-      btn.addEventListener('click', () => refreshDeviceStatus(btn.dataset.key, false));
+    grid.querySelectorAll('[data-action="edit-feed-pill"]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const key = btn.dataset.key;
+        state.openDrawers.add(key);
+        renderDevicesGrid();
+        const card = grid.querySelector(`article[data-device-key="${CSS.escape(key)}"]`);
+        if (card) {
+          const timeInp = card.querySelector('[data-field="feed-time"]');
+          const wfInp = card.querySelector('[data-field="feed-wf"]');
+          if (timeInp) timeInp.value = btn.dataset.time;
+          if (wfInp) wfInp.value = btn.dataset.wf;
+        }
+      });
     });
 
-    grid.querySelectorAll('[data-action="change-pass"]').forEach(btn => {
+    grid.querySelectorAll('[data-action="refresh-status"]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const d = devByKey.get(btn.dataset.key);
         const sess = d ? getSession(d) : null;
-        if (!sess || sess.state !== 'CONNECTED') {
-          appendLog('ERROR', d?.id || btn.dataset.key, 'Cần kết nối thiết bị trước khi đổi mật khẩu.');
+        if (!isDeviceConnected(sess)) {
+          showToast('warning', 'Cần kết nối thiết bị trước khi đọc trạng thái.');
+          if (d) openAuthModal(d.id, d.ip_address, d.tcp_port);
+          return;
+        }
+        refreshDeviceStatus(sess.key, false, d);
+      });
+    });
+
+    grid.querySelectorAll('[data-action="change-pass"]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const d = devByKey.get(btn.dataset.key);
+        const sess = d ? getSession(d) : null;
+        if (!isDeviceConnected(sess)) {
+          showToast('warning', 'Cần kết nối thiết bị trước khi đổi mật khẩu.');
           if (d) openAuthModal(d.id, d.ip_address, d.tcp_port);
           return;
         }
@@ -675,46 +996,48 @@
       });
     });
 
-    grid.querySelectorAll('[data-action="view-logs"]').forEach(btn => {
+    grid.querySelectorAll('[data-action="view-logs"]').forEach((btn) => {
       btn.addEventListener('click', async () => {
         const d = devByKey.get(btn.dataset.key);
         if (!d) return;
         document.getElementById('log-device-filter').value = d.id;
         toggleLogsPanel(true);
+        document.getElementById('activity-logs-panel').scrollIntoView({ behavior: 'smooth' });
         const sess = getSession(d);
-        if (sess && sess.state === 'CONNECTED') {
-          await fetchDeviceLogs(sess.key, d.id);
+        if (isDeviceConnected(sess)) {
+          await fetchDeviceLogs(sess.key, d.id, d);
+        } else {
+          showToast('warning', 'Cần kết nối thiết bị để tải nhật ký từ thiết bị.');
         }
         renderLogs();
       });
     });
 
-    grid.querySelectorAll('[data-action="remove-device"]').forEach(btn => {
+    grid.querySelectorAll('[data-action="remove-device"]').forEach((btn) => {
       btn.addEventListener('click', async () => {
         const pond = getSelectedPond();
         if (!pond) return;
-        const devId = btn.dataset.id;
-        try {
-          await api('DELETE', `/api/ponds/${encodeURIComponent(pond.id)}/devices/${encodeURIComponent(devId)}`);
-          await loadPonds();
-          appendLog('SYSTEM', devId, `Đã gỡ thiết bị khỏi ${pond.name}`);
-          renderAll();
-        } catch (err) {
-          appendLog('ERROR', devId, `Lỗi gỡ thiết bị: ${err.message}`);
-        }
+        await removeDeviceFromPond(pond, btn.dataset.id);
       });
     });
 
     // Pump config
-    grid.querySelectorAll('[data-action="save-pump"]').forEach(btn => {
+    grid.querySelectorAll('[data-action="save-pump"]').forEach((btn) => {
       btn.addEventListener('click', async () => {
         const card = btn.closest('article');
         const key = btn.dataset.key;
         const d = devByKey.get(key);
         const sess = d ? getSession(d) : null;
-        if (!sess || sess.state !== 'CONNECTED') return openAuthModal(d.id, d.ip_address, d.tcp_port);
+        if (!isDeviceConnected(sess)) {
+          showToast('warning', 'Cần kết nối thiết bị trước khi cấu hình.');
+          return openAuthModal(d.id, d.ip_address, d.tcp_port);
+        }
         const v = Number(card.querySelector('[data-field="pump-v"]').value);
         const t = Number(card.querySelector('[data-field="pump-t"]').value);
+        if (!Number.isFinite(v) || v <= 0 || v > 10000 || !Number.isFinite(t) || t <= 0 || t > 168) {
+          showToast('error', 'Thông số bơm không hợp lệ: V trong (0, 10000], T trong (0, 168].');
+          return;
+        }
         try {
           const res = await api('POST', `/api/devices/${encodeURIComponent(sess.key)}/pump`, {
             flow_rate_m3_per_h: v,
@@ -723,23 +1046,35 @@
           if (res.status) sess.status = res.status;
           state.openDrawers.delete(key);
           appendLog('CONTROL', d.id, `Đã cập nhật bơm: V=${v} m³/h, T=${t} h`);
+          showToast('success', `${d.id}: Đã lưu V=${v} m³/h, T=${t} h`);
           renderDevicesGrid();
         } catch (err) {
-          appendLog('ERROR', d.id, `Lỗi cấu hình bơm: ${err.message}`);
+          await handleDeviceApiError(err, d, 'Lỗi cấu hình bơm');
         }
       });
     });
 
     // Aerator config
-    grid.querySelectorAll('[data-action="save-aerator"]').forEach(btn => {
+    grid.querySelectorAll('[data-action="save-aerator"]').forEach((btn) => {
       btn.addEventListener('click', async () => {
         const card = btn.closest('article');
         const key = btn.dataset.key;
         const d = devByKey.get(key);
         const sess = d ? getSession(d) : null;
-        if (!sess || sess.state !== 'CONNECTED') return openAuthModal(d.id, d.ip_address, d.tcp_port);
+        if (!isDeviceConnected(sess)) {
+          showToast('warning', 'Cần kết nối thiết bị trước khi cấu hình.');
+          return openAuthModal(d.id, d.ip_address, d.tcp_port);
+        }
         const rpm = Number(card.querySelector('[data-field="aer-rpm"]').value);
         const schedules = card.querySelector('[data-field="aer-sched"]').value.trim();
+        if (!Number.isFinite(rpm) || rpm <= 0 || rpm > 10000) {
+          showToast('error', 'Tốc độ quạt C phải trong (0, 10000] rpm.');
+          return;
+        }
+        if (!isValidAeratorScheduleList(schedules)) {
+          showToast('error', 'Lịch quạt sai định dạng. Ví dụ: 05:00-07:30,17:30-19:30 (tối đa 8 khung, giờ bắt đầu < giờ kết thúc).');
+          return;
+        }
         try {
           const res = await api('POST', `/api/devices/${encodeURIComponent(sess.key)}/aerator`, {
             speed_rpm: rpm,
@@ -747,80 +1082,200 @@
           });
           if (res.status) sess.status = res.status;
           state.openDrawers.delete(key);
-          appendLog('SCHEDULE', d.id, `Đã cập nhật quạt: C=${rpm} rpm, lịch=${schedules || 'trống'}`);
+          appendLog('SCHEDULE', d.id, `Đã cập nhật quạt: C=${rpm} rpm, lịch=${schedules}`);
+          showToast('success', `${d.id}: Đã lưu C=${rpm} rpm & lịch chạy`);
           renderDevicesGrid();
         } catch (err) {
-          appendLog('ERROR', d.id, `Lỗi cấu hình quạt: ${err.message}`);
+          await handleDeviceApiError(err, d, 'Lỗi cấu hình quạt');
         }
       });
     });
 
     // pH Balancer config
-    grid.querySelectorAll('[data-action="save-ph"]').forEach(btn => {
+    grid.querySelectorAll('[data-action="save-ph"]').forEach((btn) => {
       btn.addEventListener('click', async () => {
         const card = btn.closest('article');
         const key = btn.dataset.key;
         const d = devByKey.get(key);
         const sess = d ? getSession(d) : null;
-        if (!sess || sess.state !== 'CONNECTED') return openAuthModal(d.id, d.ip_address, d.tcp_port);
+        if (!isDeviceConnected(sess)) {
+          showToast('warning', 'Cần kết nối thiết bị trước khi cấu hình.');
+          return openAuthModal(d.id, d.ip_address, d.tcp_port);
+        }
         const lime_kg = Number(card.querySelector('[data-field="ph-wca"]').value);
         const ph_min = Number(card.querySelector('[data-field="ph-min"]').value);
-        const curRaw = card.querySelector('[data-field="ph-cur"]').value;
+        const curRaw = card.querySelector('[data-field="ph-cur"]').value.trim();
+        if (!Number.isFinite(lime_kg) || lime_kg <= 0 || lime_kg > 1000 || !Number.isFinite(ph_min) || ph_min <= 0 || ph_min > 14) {
+          showToast('error', 'Thông số pH không hợp lệ: Wca trong (0, 1000], pHmin trong (0, 14].');
+          return;
+        }
         const payload = { lime_kg, ph_min };
-        if (curRaw !== '') payload.current_ph = Number(curRaw);
+        if (curRaw !== '') {
+          const curPh = Number(curRaw);
+          if (!Number.isFinite(curPh) || curPh < 0 || curPh > 14) {
+            showToast('error', 'pH hiện tại phải trong [0, 14].');
+            return;
+          }
+          payload.current_ph = curPh;
+        }
         try {
           const res = await api('POST', `/api/devices/${encodeURIComponent(sess.key)}/ph`, payload);
           if (res.status) sess.status = res.status;
           state.openDrawers.delete(key);
-          appendLog('CONTROL', d.id, `Đã cập nhật pH: Wca=${lime_kg} kg, pHmin=${ph_min}`);
+          appendLog('CONTROL', d.id, `Đã cập nhật pH: Wca=${lime_kg} kg, pHmin=${ph_min}` + (payload.current_ph !== undefined ? `, pH=${payload.current_ph}` : ''));
+          showToast('success', `${d.id}: Đã lưu Wca=${lime_kg} kg, pHmin=${ph_min}`);
           renderDevicesGrid();
+          renderSidebar();
         } catch (err) {
-          appendLog('ERROR', d.id, `Lỗi cấu hình pH: ${err.message}`);
+          await handleDeviceApiError(err, d, 'Lỗi cấu hình pH');
         }
       });
     });
 
     // Auto Feeder: Feed Now
-    grid.querySelectorAll('[data-action="feed-now"]').forEach(btn => {
+    grid.querySelectorAll('[data-action="feed-now"]').forEach((btn) => {
       btn.addEventListener('click', async () => {
         const card = btn.closest('article');
         const key = btn.dataset.key;
         const d = devByKey.get(key);
         const sess = d ? getSession(d) : null;
-        if (!sess || sess.state !== 'CONNECTED') return openAuthModal(d.id, d.ip_address, d.tcp_port);
-        const feed_kg = Number(card.querySelector('[data-field="feed-now-wf"]').value) || 1.0;
+        if (!isDeviceConnected(sess)) {
+          showToast('warning', 'Cần kết nối thiết bị trước khi cho ăn.');
+          return openAuthModal(d.id, d.ip_address, d.tcp_port);
+        }
+        const rawWf = card.querySelector('[data-field="feed-now-wf"]').value.trim();
+        const feed_kg = Number(rawWf);
+        if (!rawWf || !Number.isFinite(feed_kg) || feed_kg <= 0 || feed_kg > 1000) {
+          showToast('error', 'Lượng thức ăn Wf phải trong khoảng (0, 1000] kg.');
+          return;
+        }
         try {
           const res = await api('POST', `/api/devices/${encodeURIComponent(sess.key)}/feed-now`, { feed_kg });
           if (res.status) sess.status = res.status;
           appendLog('CONTROL', d.id, `Đã cho ăn thủ công: Wf=${feed_kg} kg`);
+          showToast('success', `${d.id}: Đã cho ăn ngay ${feed_kg} kg!`);
           renderDevicesGrid();
         } catch (err) {
-          appendLog('ERROR', d.id, `Lỗi cho ăn thủ công: ${err.message}`);
+          await handleDeviceApiError(err, d, 'Lỗi cho ăn thủ công');
         }
       });
     });
 
-    // Auto Feeder: Add schedule
-    grid.querySelectorAll('[data-action="save-feed"]').forEach(btn => {
+    // Auto Feeder: Add/update schedule
+    grid.querySelectorAll('[data-action="save-feed"]').forEach((btn) => {
       btn.addEventListener('click', async () => {
         const card = btn.closest('article');
         const key = btn.dataset.key;
         const d = devByKey.get(key);
         const sess = d ? getSession(d) : null;
-        if (!sess || sess.state !== 'CONNECTED') return openAuthModal(d.id, d.ip_address, d.tcp_port);
+        if (!isDeviceConnected(sess)) {
+          showToast('warning', 'Cần kết nối thiết bị trước khi lập lịch.');
+          return openAuthModal(d.id, d.ip_address, d.tcp_port);
+        }
         const time = card.querySelector('[data-field="feed-time"]').value.trim();
         const feed_kg = Number(card.querySelector('[data-field="feed-wf"]').value);
+        if (!isValidTimePoint(time)) {
+          showToast('error', 'Giờ cho ăn phải theo định dạng HH:MM.');
+          return;
+        }
+        if (!Number.isFinite(feed_kg) || feed_kg <= 0 || feed_kg > 1000) {
+          showToast('error', 'Lượng thức ăn Wf phải trong khoảng (0, 1000] kg.');
+          return;
+        }
         try {
           const res = await api('POST', `/api/devices/${encodeURIComponent(sess.key)}/feed`, { time, feed_kg });
           if (res.status) sess.status = res.status;
           state.openDrawers.delete(key);
-          appendLog('SCHEDULE', d.id, `Đã thêm lịch cho ăn: ${time} -> ${feed_kg} kg`);
+          appendLog('SCHEDULE', d.id, `Đã lưu lịch cho ăn: ${time} -> ${feed_kg} kg`);
+          showToast('success', `${d.id}: Đã lưu lịch ${time} → ${feed_kg} kg`);
           renderDevicesGrid();
         } catch (err) {
-          appendLog('ERROR', d.id, `Lỗi thêm lịch cho ăn: ${err.message}`);
+          await handleDeviceApiError(err, d, 'Lỗi thêm lịch cho ăn');
         }
       });
     });
+  }
+
+  // --- Device Detail / Status Modal ---
+  async function openDeviceDetailModal(dev, sess) {
+    const modal = document.getElementById('device-detail-modal');
+    const sub = document.getElementById('detail-modal-subtitle');
+    const body = document.getElementById('detail-modal-body');
+    const connected = isDeviceConnected(sess);
+    const key = sess ? sess.key : deviceKey(dev);
+
+    sub.textContent = `${dev.id} · ${deviceTypeLabel(dev.type)} · ${dev.ip_address}:${dev.tcp_port}`;
+    body.innerHTML = `<p class="font-body text-body-sm text-on-surface-muted">Đang tải thông tin từ thiết bị...</p>`;
+    modal.showModal();
+
+    let infoRaw = null;
+    let statusObj = sess?.status || null;
+    let statusRaw = null;
+    const errors = [];
+
+    try {
+      const infoRes = await api('GET', `/api/devices/${encodeURIComponent(key)}/info`);
+      infoRaw = infoRes.raw;
+    } catch (err) {
+      errors.push(`INFO: ${err.message}`);
+    }
+
+    if (connected) {
+      try {
+        const stRes = await api('GET', `/api/devices/${encodeURIComponent(sess.key)}/status`);
+        statusObj = stRes.status;
+        statusRaw = stRes.raw;
+        sess.status = statusObj;
+        renderTelemetry();
+        renderDevicesGrid();
+      } catch (err) {
+        errors.push(`GET_STATUS: ${err.message}`);
+      }
+    }
+
+    const sessionHtml = connected
+      ? `
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-3 bg-success-container/60 border border-success/30 rounded-md p-3.5">
+          <div>
+            <span class="font-label text-label-sm text-on-success-container uppercase">Application ID</span>
+            <p class="font-mono text-mono-sm text-on-success-container break-all">${esc(sess.app_id || state.appId)}</p>
+          </div>
+          <div>
+            <span class="font-label text-label-sm text-on-success-container uppercase">Session Token</span>
+            <p class="font-mono text-mono-sm text-on-success-container break-all">${esc(sess.token_prefix || '—')}</p>
+          </div>
+        </div>
+      `
+      : `
+        <div class="px-3.5 py-2.5 rounded-md bg-warning-container text-on-warning-container border border-warning/30 font-body text-body-sm">
+          Chưa xác thực TCP. Bạn đang xem thông tin công khai (<code class="font-mono">INFO</code>). Kết nối để xem <code class="font-mono">GET_STATUS</code> và điều khiển thiết bị.
+        </div>
+      `;
+
+    const paramsHtml = statusObj
+      ? `
+        <div class="flex flex-col gap-1.5">
+          <span class="font-label text-label-sm text-on-surface-muted uppercase">Thông Số Đã Xác Thực (GET_STATUS)</span>
+          <pre class="bg-terminal-bg text-on-terminal p-3 rounded-md font-mono text-mono-sm overflow-x-auto whitespace-pre-wrap break-all">${esc(JSON.stringify(statusObj, null, 2))}</pre>
+          ${statusRaw ? `<p class="font-mono text-mono-sm text-on-surface-muted break-all">Raw: ${esc(statusRaw)}</p>` : ''}
+        </div>
+      `
+      : '';
+
+    const infoHtml = infoRaw
+      ? `
+        <div class="flex flex-col gap-1.5">
+          <span class="font-label text-label-sm text-on-surface-muted uppercase">Phản Hồi INFO Từ Device Server</span>
+          <pre class="bg-surface border border-outline-variant p-3 rounded-md font-mono text-mono-sm text-on-surface overflow-x-auto whitespace-pre-wrap">${esc(infoRaw)}</pre>
+        </div>
+      `
+      : '';
+
+    const errHtml = errors.length
+      ? `<div class="px-3.5 py-2.5 rounded-md bg-error-container text-on-error-container border border-error/30 font-body text-body-sm">${errors.map(esc).join('<br>')}</div>`
+      : '';
+
+    body.innerHTML = sessionHtml + errHtml + infoHtml + paramsHtml;
   }
 
   // --- Logs ---
@@ -830,31 +1285,41 @@
     const pond = getSelectedPond();
     const devs = pond?.devices || [];
     sel.innerHTML = `<option value="ALL">Tất cả thiết bị</option>` +
-      devs.map(d => `<option value="${esc(d.id)}">${esc(d.id)} (${esc(d.type)})</option>`).join('');
-    if ([...sel.options].some(o => o.value === prev)) sel.value = prev;
+      devs.map((d) => `<option value="${esc(d.id)}">${esc(d.id)} (${esc(deviceTypeLabel(d.type))})</option>`).join('');
+    if ([...sel.options].some((o) => o.value === prev)) sel.value = prev;
   }
 
-  async function fetchDeviceLogs(key, devId) {
+  async function fetchDeviceLogs(key, devId, dev = null) {
+    const count = Number(document.getElementById('log-count-select')?.value) || 10;
     try {
-      const res = await api('GET', `/api/devices/${encodeURIComponent(key)}/logs?count=15`);
+      const res = await api('GET', `/api/devices/${encodeURIComponent(key)}/logs?count=${count}`);
       const entries = res.entries || [];
-      for (let i = entries.length - 1; i >= 0; i--) {
-        appendLog('DEVICE', devId, entries[i]);
+      let added = 0;
+      for (const rawLine of entries) {
+        const parsed = parseDeviceLogLine(rawLine, devId);
+        if (appendLog(parsed.cat, parsed.dev, parsed.msg, parsed.ts, `devlog:${devId}:${rawLine}`)) {
+          added += 1;
+        }
+      }
+      if (added > 0) {
+        showToast('success', `${devId}: Đã tải thêm ${added} dòng nhật ký (${entries.length}/${res.total_logged})`);
+      } else {
+        showToast('info', `${devId}: Đã hiển thị đầy đủ ${entries.length} dòng nhật ký mới nhất.`);
       }
     } catch (err) {
-      appendLog('ERROR', devId, `Không thể tải nhật ký: ${err.message}`);
+      await handleDeviceApiError(err, dev, `Không thể tải nhật ký ${devId}`);
     }
   }
 
   function renderLogs() {
     const filter = document.getElementById('log-device-filter').value;
     const container = document.getElementById('logs-body');
-    const filtered = filter === 'ALL' ? state.logs : state.logs.filter(l => l.dev === filter);
+    const filtered = filter === 'ALL' ? state.logs : state.logs.filter((l) => l.dev === filter);
     if (filtered.length === 0) {
       container.innerHTML = `<div class="text-ocean-navy-muted">Chưa có bản ghi nhật ký nào.</div>`;
       return;
     }
-    container.innerHTML = filtered.map(l => `
+    container.innerHTML = filtered.map((l) => `
       <div class="flex flex-wrap items-center gap-2.5 leading-relaxed">
         <span class="text-ocean-navy-muted tabular-nums">[${esc(l.ts)}]</span>
         <span class="text-teal-accent tabular-nums">${esc(l.dev)}</span>
@@ -908,9 +1373,11 @@
       await api('POST', '/api/disconnect', { key });
       await loadSessions();
       appendLog('AUTH', devId, `Đã ngắt kết nối phiên TCP (${key})`);
+      showToast('info', `Đã ngắt kết nối ${devId}`);
       renderAll();
     } catch (err) {
       appendLog('ERROR', devId, `Lỗi ngắt kết nối: ${err.message}`);
+      showToast('error', `Lỗi ngắt kết nối: ${err.message}`);
     }
   }
 
@@ -919,6 +1386,7 @@
     document.getElementById('change-pass-dev-id').textContent = `${devId} (${key})`;
     document.getElementById('cp-old-pass').value = '';
     document.getElementById('cp-new-pass').value = '';
+    document.getElementById('cp-confirm-pass').value = '';
     document.getElementById('cp-error').hidden = true;
     document.getElementById('change-pass-modal').showModal();
   }
@@ -944,81 +1412,158 @@
     document.getElementById('pond-form-ph-min').value = pond ? (pond.target_ph_min ?? 7.0) : 7.0;
     document.getElementById('pond-form-ph-max').value = pond ? (pond.target_ph_max ?? 8.0) : 8.0;
     document.getElementById('btn-delete-pond-modal').hidden = !pond;
+    showBoxMessage('pond-form-error', 'error', '');
     calcPondVol();
     document.getElementById('pond-modal').showModal();
   }
 
   // --- UDP Scanner ---
-  async function runUdpScan() {
-    const statusDot = document.getElementById('scan-status-dot');
-    const statusText = document.getElementById('scan-status-text');
+  function updateScannerPondOptions() {
+    const sel = document.getElementById('scan-target-pond');
+    if (!sel) return;
+    if (state.ponds.length === 0) {
+      sel.innerHTML = `<option value="">(Chưa có ao nuôi)</option>`;
+      return;
+    }
+    const prev = sel.value || state.selectedPondId;
+    sel.innerHTML = state.ponds.map((p) => `<option value="${esc(p.id)}">${esc(p.name)} (${esc(p.id)})</option>`).join('');
+    if (state.ponds.some((p) => p.id === prev)) sel.value = prev;
+    else if (state.selectedPondId) sel.value = state.selectedPondId;
+  }
+
+  function openScannerModal() {
+    updateScannerPondOptions();
+    document.getElementById('scan-port').value = state.settings.udpPort;
+    showBoxMessage('scan-feedback', 'info', '');
+    renderScanResults();
+    document.getElementById('scanner-modal').showModal();
+  }
+
+  function renderScanResults() {
     const tbody = document.getElementById('scan-results-body');
-    const btn = document.getElementById('btn-run-scan');
+    const devices = state.lastScanDevices;
+    const targetPondId = document.getElementById('scan-target-pond').value;
 
-    btn.disabled = true;
-    statusDot.className = 'w-2 h-2 rounded-full bg-warning';
-    statusText.textContent = 'Đang phát gói tin AQUACARE_SCAN trên cổng UDP 9100...';
-    tbody.innerHTML = `<tr><td colspan="7" class="py-8 px-4 text-center font-body text-body-sm text-on-surface-muted">Đang quét mạng nội bộ...</td></tr>`;
+    if (devices.length === 0) {
+      tbody.innerHTML = `<tr><td colspan="7" class="py-8 px-4 text-center font-body text-body-sm text-on-surface-muted">Chưa có dữ liệu quét. Hãy đảm bảo device_server đang chạy và nhấn "Quét Thiết Bị".</td></tr>`;
+      return;
+    }
 
-    try {
-      const res = await api('POST', '/api/discover', {
-        discovery_port: 9100,
-        timeout_ms: state.settings.scanMs,
-      });
-      const devices = res.devices || [];
-      statusDot.className = 'w-2 h-2 rounded-full bg-success';
-      statusText.textContent = `Đã tìm thấy ${devices.length} thiết bị trên cổng UDP 9100.`;
-      appendLog('SCAN', 'UDP-9100', `Quét hoàn tất: tìm thấy ${devices.length} thiết bị`);
-
-      if (devices.length === 0) {
-        tbody.innerHTML = `<tr><td colspan="7" class="py-8 px-4 text-center font-body text-body-sm text-on-surface-muted">Không tìm thấy thiết bị nào. Hãy đảm bảo device_server đang chạy.</td></tr>`;
-        return;
+    tbody.innerHTML = devices.map((d, idx) => {
+      // Find current pond assignment from live state.ponds
+      let assignedPond = null;
+      for (const p of state.ponds) {
+        if ((p.devices || []).some((pd) => pd.id === d.id)) {
+          assignedPond = p;
+          break;
+        }
       }
 
-      tbody.innerHTML = devices.map((d, idx) => `
+      let actionCell = '';
+      if (assignedPond && assignedPond.id === targetPondId) {
+        actionCell = `<span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-success-container text-on-success-container font-label text-label-sm">Đã ở ao này</span>`;
+      } else if (assignedPond) {
+        actionCell = `<span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-warning-container text-on-warning-container font-label text-label-sm" title="Mỗi thiết bị chỉ gán 1 ao">Đã gán: ${esc(assignedPond.name)}</span>`;
+      } else {
+        actionCell = `<button type="button" data-add-scan-idx="${idx}" class="px-3 py-1.5 rounded bg-primary text-on-primary hover:bg-on-primary-container font-label text-label-sm cursor-pointer">Thêm vào Ao</button>`;
+      }
+
+      return `
         <tr class="hover:bg-surface-subtle transition-colors duration-state-change">
-          <td class="py-3 px-4"><span class="px-2 py-0.5 rounded bg-primary-container text-on-primary-container font-label text-label-sm">${esc(d.type)}</span></td>
+          <td class="py-3 px-4"><span class="px-2 py-0.5 rounded bg-primary-container text-on-primary-container font-label text-label-sm whitespace-nowrap">${esc(deviceTypeLabel(d.type))}</span></td>
           <td class="py-3 px-4 font-mono text-mono-sm text-on-surface tabular-nums">${esc(d.id)}</td>
           <td class="py-3 px-4 font-mono text-mono-sm text-on-surface tabular-nums">${esc(d.ip_address)}</td>
           <td class="py-3 px-4 font-mono text-mono-sm text-on-surface tabular-nums">${esc(d.tcp_port)}</td>
           <td class="py-3 px-4"><span class="px-2 py-0.5 rounded-full ${d.is_on ? 'bg-success-container text-on-success-container' : 'bg-surface-subtle text-on-surface-muted'} font-label text-label-sm">${d.is_on ? 'BẬT' : 'TẮT'}</span></td>
           <td class="py-3 px-4 font-body text-body-sm text-on-surface">${esc(d.name || d.id)}</td>
-          <td class="py-3 px-4 text-right">
-            <button type="button" data-add-scan-idx="${idx}" class="px-3 py-1.5 rounded bg-primary text-on-primary hover:bg-on-primary-container font-label text-label-sm cursor-pointer">Thêm vào Ao</button>
+          <td class="py-3 px-4 text-right whitespace-nowrap">
+            <div class="inline-flex items-center gap-1.5">
+              <button type="button" data-info-scan-idx="${idx}" title="Xem INFO thiết bị" class="inline-flex items-center justify-center w-8 h-8 rounded bg-surface-subtle text-on-surface-muted hover:text-on-surface hover:bg-outline-variant cursor-pointer">
+                <span class="material-symbols-outlined text-body-md">info</span>
+              </button>
+              ${actionCell}
+            </div>
           </td>
         </tr>
-      `).join('');
+      `;
+    }).join('');
 
-      tbody.querySelectorAll('[data-add-scan-idx]').forEach(addBtn => {
-        addBtn.addEventListener('click', async () => {
-          const pond = getSelectedPond();
-          if (!pond) {
-            appendLog('ERROR', 'SYS-CTRL', 'Hãy tạo một ao nuôi trước khi thêm thiết bị.');
-            return;
-          }
-          const d = devices[Number(addBtn.dataset.addScanIdx)];
-          try {
-            await api('POST', `/api/ponds/${encodeURIComponent(pond.id)}/devices`, {
-              id: d.id,
-              type: d.type,
-              name: d.name || d.id,
-              ip_address: d.ip_address,
-              tcp_port: d.tcp_port,
-              is_on: Boolean(d.is_on),
-            });
-            await loadPonds();
-            appendLog('SYSTEM', d.id, `Đã thêm thiết bị vào ${pond.name}`);
-            document.getElementById('scanner-modal').close();
-            renderAll();
-          } catch (err) {
-            appendLog('ERROR', d.id, `Lỗi thêm thiết bị: ${err.message}`);
-          }
-        });
+    tbody.querySelectorAll('[data-info-scan-idx]').forEach((infoBtn) => {
+      infoBtn.addEventListener('click', () => {
+        const d = devices[Number(infoBtn.dataset.infoScanIdx)];
+        if (d) openDeviceDetailModal(d, getSession(d));
       });
+    });
+
+    tbody.querySelectorAll('[data-add-scan-idx]').forEach((addBtn) => {
+      addBtn.addEventListener('click', async () => {
+        const pondId = document.getElementById('scan-target-pond').value;
+        const pond = state.ponds.find((p) => p.id === pondId);
+        if (!pond) {
+          showBoxMessage('scan-feedback', 'error', 'Hãy tạo một ao nuôi trước khi thêm thiết bị.');
+          showToast('warning', 'Chưa có ao nuôi nào để thêm thiết bị.');
+          return;
+        }
+        const d = devices[Number(addBtn.dataset.addScanIdx)];
+        try {
+          await api('POST', `/api/ponds/${encodeURIComponent(pond.id)}/devices`, {
+            id: d.id,
+            type: d.type,
+            name: d.name || d.id,
+            ip_address: d.ip_address,
+            tcp_port: d.tcp_port,
+            is_on: Boolean(d.is_on),
+          });
+          await loadPonds();
+          state.selectedPondId = pond.id;
+          appendLog('SYSTEM', d.id, `Đã thêm thiết bị vào ${pond.name}`);
+          showBoxMessage('scan-feedback', 'success', `Đã thêm ${d.id} (${deviceTypeLabel(d.type)}) vào ${pond.name}. Bạn có thể tiếp tục thêm thiết bị khác.`);
+          showToast('success', `Đã thêm ${d.id} vào ${pond.name}`);
+          renderScanResults();
+          renderAll();
+        } catch (err) {
+          showBoxMessage('scan-feedback', 'error', `Lỗi thêm ${d.id}: ${err.message}`);
+          appendLog('ERROR', d.id, `Lỗi thêm thiết bị: ${err.message}`);
+        }
+      });
+    });
+  }
+
+  async function runUdpScan() {
+    const statusDot = document.getElementById('scan-status-dot');
+    const statusText = document.getElementById('scan-status-text');
+    const tbody = document.getElementById('scan-results-body');
+    const btn = document.getElementById('btn-run-scan');
+    const portVal = Number(document.getElementById('scan-port').value) || state.settings.udpPort;
+    const targetIp = document.getElementById('scan-target-ip').value.trim() || null;
+
+    if (!Number.isInteger(portVal) || portVal <= 0 || portVal > 65535) {
+      showBoxMessage('scan-feedback', 'error', 'Cổng UDP phải nằm trong khoảng 1–65535.');
+      return;
+    }
+
+    btn.disabled = true;
+    showBoxMessage('scan-feedback', 'info', '');
+    statusDot.className = 'w-2 h-2 rounded-full bg-warning';
+    statusText.textContent = `Đang phát gói tin AQUACARE_SCAN trên cổng UDP ${portVal}...`;
+    tbody.innerHTML = `<tr><td colspan="7" class="py-8 px-4 text-center font-body text-body-sm text-on-surface-muted">Đang quét mạng nội bộ...</td></tr>`;
+
+    try {
+      const res = await api('POST', '/api/discover', {
+        discovery_port: portVal,
+        timeout_ms: state.settings.scanMs,
+        target_ip: targetIp,
+      });
+      state.lastScanDevices = res.devices || [];
+      statusDot.className = 'w-2 h-2 rounded-full bg-success';
+      statusText.textContent = `Đã tìm thấy ${state.lastScanDevices.length} thiết bị trên cổng UDP ${portVal}.`;
+      appendLog('SCAN', `UDP-${portVal}`, `Quét hoàn tất: tìm thấy ${state.lastScanDevices.length} thiết bị`);
+      renderScanResults();
     } catch (err) {
       statusDot.className = 'w-2 h-2 rounded-full bg-error';
       statusText.textContent = `Lỗi quét UDP: ${err.message}`;
-      appendLog('ERROR', 'UDP-9100', `Lỗi quét UDP: ${err.message}`);
+      showBoxMessage('scan-feedback', 'error', `Lỗi quét UDP: ${err.message}`);
+      appendLog('ERROR', `UDP-${portVal}`, `Lỗi quét UDP: ${err.message}`);
     } finally {
       btn.disabled = false;
     }
@@ -1033,19 +1578,18 @@
       if (p) openPondModal(p);
     });
 
-    document.getElementById('btn-open-scanner').addEventListener('click', () => {
-      document.getElementById('scanner-modal').showModal();
-    });
-    document.getElementById('nav-scan').addEventListener('click', () => {
-      document.getElementById('scanner-modal').showModal();
-    });
+    document.getElementById('btn-open-scanner').addEventListener('click', openScannerModal);
+    document.getElementById('nav-scan').addEventListener('click', openScannerModal);
     document.getElementById('btn-run-scan').addEventListener('click', runUdpScan);
+    document.getElementById('scan-target-pond').addEventListener('change', renderScanResults);
 
     document.getElementById('btn-add-manual').addEventListener('click', () => {
       if (!getSelectedPond()) {
-        appendLog('ERROR', 'SYS-CTRL', 'Hãy tạo một ao nuôi trước khi thêm thiết bị.');
+        showToast('warning', 'Hãy tạo một ao nuôi trước khi thêm thiết bị.');
+        openPondModal(null);
         return;
       }
+      showBoxMessage('manual-dev-error', 'error', '');
       document.getElementById('manual-device-modal').showModal();
     });
 
@@ -1061,35 +1605,50 @@
     });
 
     document.getElementById('btn-save-settings').addEventListener('click', () => {
-      state.settings.pollMs = Math.max(1000, Number(document.getElementById('settings-poll-ms').value) || 3000);
-      state.settings.scanMs = Math.max(500, Number(document.getElementById('settings-scan-ms').value) || 1500);
+      state.settings.pollMs = Math.max(1000, Number(document.getElementById('settings-poll-ms').value) || 5000);
+      state.settings.scanMs = Math.max(500, Math.min(10000, Number(document.getElementById('settings-scan-ms').value) || 1500));
+      state.settings.udpPort = Math.max(1, Math.min(65535, Number(document.getElementById('settings-udp-port').value) || 9100));
+      state.settings.autoPoll = Boolean(document.getElementById('settings-auto-poll').checked);
+      saveSettings(state.settings);
       restartPolling();
       document.getElementById('settings-saved-banner').hidden = false;
-      appendLog('SYSTEM', 'SYS-CTRL', `Đã lưu cài đặt (poll=${state.settings.pollMs}ms, scan=${state.settings.scanMs}ms)`);
+      appendLog('SYSTEM', 'SYS-CTRL', `Đã lưu cài đặt (poll=${state.settings.pollMs}ms, auto=${state.settings.autoPoll}, udp=${state.settings.udpPort}, scan=${state.settings.scanMs}ms)`);
+      showToast('success', 'Đã lưu cài đặt hệ thống');
     });
 
     document.getElementById('log-device-filter').addEventListener('change', renderLogs);
     document.getElementById('logs-collapse-btn').addEventListener('click', () => toggleLogsPanel());
+    document.getElementById('btn-clear-logs').addEventListener('click', () => {
+      state.logs = [];
+      state.seenDeviceLogs.clear();
+      renderLogs();
+      showToast('info', 'Đã xóa màn hình nhật ký (file log trên server không bị ảnh hưởng).');
+    });
     document.getElementById('btn-refresh-logs').addEventListener('click', async () => {
       const pond = getSelectedPond();
       const filter = document.getElementById('log-device-filter').value;
+      let queried = 0;
       if (pond) {
-        const targets = (pond.devices || []).filter(d => filter === 'ALL' || d.id === filter);
+        const targets = (pond.devices || []).filter((d) => filter === 'ALL' || d.id === filter);
         for (const d of targets) {
           const sess = getSession(d);
-          if (sess && sess.state === 'CONNECTED') {
-            await fetchDeviceLogs(sess.key, d.id);
+          if (isDeviceConnected(sess)) {
+            await fetchDeviceLogs(sess.key, d.id, d);
+            queried += 1;
           }
         }
       }
-      appendLog('SYSTEM', 'SYS-CTRL', 'Đã làm mới luồng nhật ký');
+      if (queried === 0) {
+        showToast('warning', 'Chưa có thiết bị nào đang kết nối để tải log (GET_LOGS).');
+      }
     });
 
     // Pond Form Submit
     document.getElementById('pond-form-area').addEventListener('input', calcPondVol);
     document.getElementById('pond-form-depth').addEventListener('input', calcPondVol);
-    document.getElementById('pond-form').addEventListener('submit', async e => {
+    document.getElementById('pond-form').addEventListener('submit', async (e) => {
       e.preventDefault();
+      showBoxMessage('pond-form-error', 'error', '');
       const payload = {
         name: document.getElementById('pond-form-name').value.trim(),
         species: document.getElementById('pond-form-species').value.trim(),
@@ -1101,19 +1660,30 @@
         target_ph_min: Number(document.getElementById('pond-form-ph-min').value),
         target_ph_max: Number(document.getElementById('pond-form-ph-max').value),
       };
+      if (!payload.name || !payload.species || !payload.location) {
+        showBoxMessage('pond-form-error', 'error', 'Vui lòng điền đầy đủ Tên ao, Đối tượng nuôi và Vị trí.');
+        return;
+      }
+      if (payload.target_ph_min >= payload.target_ph_max) {
+        showBoxMessage('pond-form-error', 'error', 'Ngưỡng pH thấp nhất phải nhỏ hơn pH cao nhất.');
+        return;
+      }
       try {
         if (state.editingPondId) {
           await api('PUT', `/api/ponds/${encodeURIComponent(state.editingPondId)}`, payload);
           appendLog('SYSTEM', state.editingPondId, `Đã cập nhật thông tin ${payload.name}`);
+          showToast('success', `Đã cập nhật ${payload.name}`);
         } else {
           const res = await api('POST', '/api/ponds', payload);
           state.selectedPondId = res.pond.id;
           appendLog('SYSTEM', res.pond.id, `Đã tạo ao nuôi mới: ${payload.name}`);
+          showToast('success', `Đã tạo ao mới: ${payload.name}`);
         }
         await loadPonds();
         document.getElementById('pond-modal').close();
         renderAll();
       } catch (err) {
+        showBoxMessage('pond-form-error', 'error', err.message);
         appendLog('ERROR', 'SYS-CTRL', `Lỗi lưu thông tin ao: ${err.message}`);
       }
     });
@@ -1123,20 +1693,26 @@
       try {
         await api('DELETE', `/api/ponds/${encodeURIComponent(state.editingPondId)}`);
         appendLog('SYSTEM', state.editingPondId, 'Đã xóa ao nuôi');
+        showToast('info', `Đã xóa ao ${state.editingPondId}`);
         state.editingPondId = null;
         await loadPonds();
         document.getElementById('pond-modal').close();
         renderAll();
       } catch (err) {
+        showBoxMessage('pond-form-error', 'error', err.message);
         appendLog('ERROR', 'SYS-CTRL', `Lỗi xóa ao: ${err.message}`);
       }
     });
 
     // Manual Device Form Submit
-    document.getElementById('manual-device-form').addEventListener('submit', async e => {
+    document.getElementById('manual-device-form').addEventListener('submit', async (e) => {
       e.preventDefault();
+      showBoxMessage('manual-dev-error', 'error', '');
       const pond = getSelectedPond();
-      if (!pond) return;
+      if (!pond) {
+        showBoxMessage('manual-dev-error', 'error', 'Hãy tạo một ao nuôi trước.');
+        return;
+      }
       const payload = {
         id: document.getElementById('manual-dev-id').value.trim(),
         type: document.getElementById('manual-dev-type').value,
@@ -1144,15 +1720,22 @@
         ip_address: document.getElementById('manual-dev-ip').value.trim(),
         tcp_port: Number(document.getElementById('manual-dev-port').value),
       };
+      if (payload.name.includes('|')) {
+        showBoxMessage('manual-dev-error', 'error', 'Tên thiết bị không được chứa ký tự |.');
+        return;
+      }
       try {
         await api('POST', `/api/ponds/${encodeURIComponent(pond.id)}/devices`, payload);
         await loadPonds();
         appendLog('SYSTEM', payload.id, `Đã thêm thủ công thiết bị vào ${pond.name}`);
+        showToast('success', `Đã thêm ${payload.id} vào ${pond.name}`);
         document.getElementById('manual-device-modal').close();
         e.target.reset();
         document.getElementById('manual-dev-ip').value = '127.0.0.1';
+        document.getElementById('manual-dev-port').value = '9001';
         renderAll();
       } catch (err) {
+        showBoxMessage('manual-dev-error', 'error', err.message);
         appendLog('ERROR', payload.id, `Lỗi thêm thiết bị: ${err.message}`);
       }
     });
@@ -1163,7 +1746,7 @@
       inp.type = inp.type === 'password' ? 'text' : 'password';
     });
 
-    document.getElementById('auth-form').addEventListener('submit', async e => {
+    document.getElementById('auth-form').addEventListener('submit', async (e) => {
       e.preventDefault();
       if (!state.authTarget) return;
       const { id, host, port } = state.authTarget;
@@ -1180,13 +1763,21 @@
       try {
         setStepStyle('step-conn', 'done');
         setStepStyle('step-auth', 'active');
-        const res = await api('POST', '/api/connect', { host, port, password });
+        const res = await api('POST', '/api/connect', {
+          host,
+          port,
+          password,
+          expected_device_id: id,
+        });
         setStepStyle('step-auth', 'done');
         setStepStyle('step-done', 'done');
         await loadSessions();
-        appendLog('AUTH', res.session?.device_id || id, `Kết nối & xác thực TCP thành công (${host}:${port})`);
+        await loadPonds();
+        const connectedId = res.session?.device_id || id;
+        appendLog('AUTH', connectedId, `Kết nối & xác thực TCP thành công (${host}:${port}, token ${res.session?.token_prefix || 'ok'})`);
+        showToast('success', `Đã kết nối & xác thực ${connectedId}`);
         renderAll();
-        setTimeout(() => document.getElementById('auth-modal').close(), 300);
+        setTimeout(() => document.getElementById('auth-modal').close(), 350);
       } catch (err) {
         setStepStyle('step-auth', 'error');
         errEl.textContent = err.message;
@@ -1198,17 +1789,31 @@
     });
 
     // Change Password Form Submit
-    document.getElementById('change-pass-form').addEventListener('submit', async e => {
+    document.getElementById('change-pass-form').addEventListener('submit', async (e) => {
       e.preventDefault();
       if (!state.changePassTarget) return;
       const { id, key } = state.changePassTarget;
       const old_password = document.getElementById('cp-old-pass').value;
       const new_password = document.getElementById('cp-new-pass').value;
+      const confirm_password = document.getElementById('cp-confirm-pass').value;
       const errEl = document.getElementById('cp-error');
       errEl.hidden = true;
+
+      if (!isValidPassword(new_password)) {
+        errEl.textContent = 'Mật khẩu mới không hợp lệ (1–63 ký tự ASCII không dấu cách, không chứa |).';
+        errEl.hidden = false;
+        return;
+      }
+      if (new_password !== confirm_password) {
+        errEl.textContent = 'Mật khẩu mới nhập lại không khớp.';
+        errEl.hidden = false;
+        return;
+      }
+
       try {
         await api('POST', `/api/devices/${encodeURIComponent(key)}/password`, { old_password, new_password });
-        appendLog('AUTH', id, 'Đã đổi mật khẩu thiết bị thành công');
+        appendLog('AUTH', id, 'Đã đổi mật khẩu thiết bị thành công (áp dụng cho các lần kết nối mới)');
+        showToast('success', `${id}: Đổi mật khẩu thành công`);
         document.getElementById('change-pass-modal').close();
       } catch (err) {
         errEl.textContent = err.message;
@@ -1221,6 +1826,7 @@
   // --- Bootstrap ---
   async function init() {
     bindStaticEvents();
+    syncSettingsInputs();
     await loadHealth();
     await loadPonds();
     await loadSessions();

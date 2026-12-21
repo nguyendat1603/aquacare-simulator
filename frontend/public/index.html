@@ -255,7 +255,7 @@ globalThis.tailwind.config = {
           <div class="flex flex-wrap items-center justify-between gap-3">
             <div class="flex flex-wrap items-center gap-3">
               <h2 id="telemetry-heading" class="font-headline text-title-lg text-on-surface">Thông Số Môi Trường Trực Tiếp</h2>
-              <span id="sensor-badge" class="px-2 py-0.5 rounded bg-surface-card border border-outline-variant font-mono text-mono-sm text-on-surface-muted tabular-nums">ENV_SENSOR · Chưa gán</span>
+              <span id="sensor-badge" class="px-2 py-0.5 rounded bg-surface-card border border-outline-variant font-mono text-mono-sm text-on-surface-muted tabular-nums">Cảm biến môi trường · Chưa gán</span>
             </div>
             <div class="flex flex-wrap items-center gap-2">
               <div id="sensor-actions" class="flex items-center gap-1.5">
@@ -366,9 +366,18 @@ globalThis.tailwind.config = {
               <select id="log-device-filter" aria-label="Lọc nhật ký theo thiết bị" class="rounded border-outline bg-surface font-mono text-mono-sm text-on-surface px-2.5 py-1.5">
                 <option value="ALL">Tất cả thiết bị</option>
               </select>
+              <select id="log-count-select" aria-label="Số dòng log tải về" class="rounded border-outline bg-surface font-mono text-mono-sm text-on-surface px-2.5 py-1.5">
+                <option value="10">10 dòng</option>
+                <option value="20">20 dòng</option>
+                <option value="32">32 dòng</option>
+              </select>
               <button id="btn-refresh-logs" type="button" class="inline-flex items-center gap-1 px-3 py-1.5 rounded bg-surface-card border border-outline text-on-surface hover:bg-surface-subtle cursor-pointer">
                 <span class="material-symbols-outlined text-body-md" aria-hidden="true">refresh</span>
-                <span class="font-label text-label-sm">Làm Mới</span>
+                <span class="font-label text-label-sm">Tải Log Thiết Bị</span>
+              </button>
+              <button id="btn-clear-logs" type="button" class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded bg-surface-card border border-outline text-on-surface-muted hover:text-error hover:border-error/40 cursor-pointer">
+                <span class="material-symbols-outlined text-body-md" aria-hidden="true">delete_sweep</span>
+                <span class="font-label text-label-sm">Xóa</span>
               </button>
               <button id="logs-collapse-btn" type="button" aria-expanded="true" class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded bg-surface-subtle text-on-surface-muted hover:text-on-surface cursor-pointer">
                 <span class="material-symbols-outlined text-body-md" aria-hidden="true">expand_more</span>
@@ -422,20 +431,24 @@ globalThis.tailwind.config = {
             </label>
             <label class="flex flex-col gap-1.5">
               <span class="font-label text-label-md text-on-surface">Chu Kỳ Đọc Cảm Biến (ms)</span>
-              <input id="settings-poll-ms" type="number" step="500" min="1000" value="3000" class="rounded border-outline bg-surface-card font-mono text-mono-md text-on-surface px-3 py-2 tabular-nums">
+              <input id="settings-poll-ms" type="number" step="500" min="1000" value="5000" class="rounded border-outline bg-surface-card font-mono text-mono-md text-on-surface px-3 py-2 tabular-nums">
             </label>
           </div>
+          <label class="inline-flex items-center gap-2.5 pt-2 cursor-pointer">
+            <input id="settings-auto-poll" type="checkbox" checked class="rounded border-outline text-primary focus:ring-teal-accent">
+            <span class="font-body text-body-sm text-on-surface">Tự động đọc thông số cảm biến môi trường khi đã kết nối</span>
+          </label>
         </section>
 
         <section class="bg-surface-card border border-outline-variant rounded-md p-6 shadow-sm flex flex-col gap-4">
           <div class="flex flex-col gap-1 border-b border-outline-variant pb-3">
             <h2 class="font-title text-title-md text-on-surface">Mạng &amp; Quét Thiết Bị UDP</h2>
-            <p class="font-body text-body-sm text-on-surface-muted">Cấu hình cổng quảng bá UDP (9100) và mật khẩu mặc định khi kết nối nhanh.</p>
+            <p class="font-body text-body-sm text-on-surface-muted">Cấu hình cổng quảng bá UDP (mặc định 9100) và thời gian chờ phản hồi khi quét thiết bị.</p>
           </div>
           <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
             <label class="flex flex-col gap-1.5">
               <span class="font-label text-label-md text-on-surface">Cổng Quét UDP</span>
-              <input type="number" value="9100" readonly class="rounded border-outline-variant bg-surface font-mono text-mono-md text-on-surface-muted px-3 py-2 tabular-nums">
+              <input id="settings-udp-port" type="number" min="1" max="65535" value="9100" class="rounded border-outline bg-surface-card font-mono text-mono-md text-on-surface px-3 py-2 tabular-nums">
             </label>
             <label class="flex flex-col gap-1.5">
               <span class="font-label text-label-md text-on-surface">Multicast Group</span>
@@ -465,23 +478,34 @@ globalThis.tailwind.config = {
         <span class="material-symbols-outlined text-title-md" aria-hidden="true">close</span>
       </button>
     </header>
-    <div class="p-6 flex flex-col gap-5">
-      <div class="flex flex-wrap items-center justify-between gap-4 bg-surface rounded-md p-4 border border-outline-variant">
-        <div class="flex flex-wrap items-center gap-4">
-          <div class="flex items-center gap-2">
+    <div class="p-6 flex flex-col gap-4">
+      <div class="flex flex-wrap items-end justify-between gap-3 bg-surface rounded-md p-4 border border-outline-variant">
+        <div class="flex flex-wrap items-end gap-3">
+          <label class="flex flex-col gap-1">
             <span class="font-label text-label-sm text-on-surface-muted uppercase">Cổng UDP</span>
-            <span class="px-2.5 py-1 rounded bg-surface-card border border-outline-variant font-mono text-mono-sm text-on-surface tabular-nums">9100</span>
-          </div>
-          <div class="flex items-center gap-2">
-            <span id="scan-status-dot" class="w-2 h-2 rounded-full bg-on-surface-muted" aria-hidden="true"></span>
-            <span id="scan-status-text" class="font-body text-body-sm text-on-surface">Nhấn "Quét Cổng 9100" để bắt đầu dò tìm thiết bị.</span>
-          </div>
+            <input id="scan-port" type="number" min="1" max="65535" value="9100" class="w-24 rounded border-outline bg-surface-card font-mono text-mono-sm text-on-surface px-2.5 py-1.5 tabular-nums">
+          </label>
+          <label class="flex flex-col gap-1">
+            <span class="font-label text-label-sm text-on-surface-muted uppercase">IP đích (tùy chọn)</span>
+            <input id="scan-target-ip" type="text" placeholder="Tự động multicast" class="w-40 rounded border-outline bg-surface-card font-mono text-mono-sm text-on-surface px-2.5 py-1.5">
+          </label>
+          <label class="flex flex-col gap-1">
+            <span class="font-label text-label-sm text-on-surface-muted uppercase">Thêm vào Ao</span>
+            <select id="scan-target-pond" class="min-w-[160px] rounded border-outline bg-surface-card font-body text-body-sm text-on-surface px-2.5 py-1.5"></select>
+          </label>
         </div>
         <button id="btn-run-scan" type="button" class="inline-flex items-center gap-2 px-4 py-2 rounded bg-primary text-on-primary hover:bg-on-primary-container transition-colors duration-state-change cursor-pointer">
           <span class="material-symbols-outlined text-body-lg" aria-hidden="true">radar</span>
-          <span class="font-label text-label-md">Quét Cổng 9100</span>
+          <span id="btn-run-scan-label" class="font-label text-label-md">Quét Thiết Bị</span>
         </button>
       </div>
+
+      <div class="flex items-center gap-2 px-1">
+        <span id="scan-status-dot" class="w-2 h-2 rounded-full bg-on-surface-muted" aria-hidden="true"></span>
+        <span id="scan-status-text" class="font-body text-body-sm text-on-surface">Nhấn "Quét Thiết Bị" để bắt đầu dò tìm thiết bị AquaCare trên mạng.</span>
+      </div>
+
+      <div id="scan-feedback" hidden class="px-3.5 py-2.5 rounded-md font-body text-body-sm border"></div>
 
       <div class="w-full overflow-x-auto border border-outline-variant rounded-md">
         <table class="w-full text-left border-collapse">
@@ -536,11 +560,12 @@ globalThis.tailwind.config = {
         <div class="flex flex-col gap-1.5">
           <label for="auth-pass" class="font-label text-label-md text-on-surface">Mật Khẩu Truy Cập Thiết Bị</label>
           <div class="relative flex items-center">
-            <input id="auth-pass" type="password" value="aquacare" required class="w-full rounded border-outline bg-surface-card font-mono text-mono-md text-on-surface px-3.5 py-2.5 pr-10 focus:border-teal-accent focus:ring-teal-accent">
+            <input id="auth-pass" type="password" value="aquacare123" required class="w-full rounded border-outline bg-surface-card font-mono text-mono-md text-on-surface px-3.5 py-2.5 pr-10 focus:border-teal-accent focus:ring-teal-accent">
             <button id="btn-toggle-auth-pass" type="button" aria-label="Hiện mật khẩu" class="absolute right-2.5 text-on-surface-muted hover:text-on-surface cursor-pointer">
               <span class="material-symbols-outlined text-title-md" aria-hidden="true">visibility</span>
             </button>
           </div>
+          <span class="font-body text-body-sm text-on-surface-muted">Mật khẩu mặc định của <code class="font-mono">device_server</code> là <code class="font-mono">aquacare123</code> (nếu không truyền <code class="font-mono">--password</code>).</span>
         </div>
 
         <div id="auth-error" hidden class="px-3 py-2 rounded bg-error-container text-on-error-container border border-error/30 font-body text-body-sm"></div>
@@ -617,7 +642,7 @@ globalThis.tailwind.config = {
             </label>
             <label class="flex flex-col gap-1.5">
               <span class="font-label text-label-md text-on-surface">Vị Trí / Phân Khu</span>
-              <input id="pond-form-location" type="text" placeholder="Khu Bắc - Phân khu 2" class="rounded border-outline bg-surface-card font-body text-body-md text-on-surface px-3 py-2 focus:border-teal-accent focus:ring-teal-accent">
+              <input id="pond-form-location" type="text" required placeholder="Khu Bắc - Phân khu 2" class="rounded border-outline bg-surface-card font-body text-body-md text-on-surface px-3 py-2 focus:border-teal-accent focus:ring-teal-accent">
             </label>
           </div>
         </div>
@@ -661,6 +686,7 @@ globalThis.tailwind.config = {
             </label>
           </div>
         </div>
+        <div id="pond-form-error" hidden class="px-3.5 py-2.5 rounded bg-error-container text-on-error-container border border-error/30 font-body text-body-sm"></div>
       </div>
 
       <footer class="flex items-center justify-between gap-3 px-6 py-4 bg-surface border-t border-outline-variant">
@@ -704,12 +730,12 @@ globalThis.tailwind.config = {
           </label>
           <label class="flex flex-col gap-1.5">
             <span class="font-label text-label-md text-on-surface">Loại Thiết Bị</span>
-            <select id="manual-dev-type" class="rounded border-outline bg-surface-card font-mono text-mono-sm text-on-surface px-3 py-2">
-              <option value="ENV_SENSOR">ENV_SENSOR</option>
-              <option value="WATER_PUMP">WATER_PUMP</option>
-              <option value="AERATOR">AERATOR</option>
-              <option value="PH_BALANCER">PH_BALANCER</option>
-              <option value="AUTO_FEEDER">AUTO_FEEDER</option>
+            <select id="manual-dev-type" class="rounded border-outline bg-surface-card font-body text-body-sm text-on-surface px-3 py-2">
+              <option value="ENV_SENSOR">Cảm biến môi trường</option>
+              <option value="WATER_PUMP">Máy bơm nước</option>
+              <option value="AERATOR">Quạt sục khí</option>
+              <option value="PH_BALANCER">Bộ cân bằng pH</option>
+              <option value="AUTO_FEEDER">Máy cho ăn tự động</option>
             </select>
           </label>
           <label class="flex flex-col gap-1.5 md:col-span-2">
@@ -725,6 +751,7 @@ globalThis.tailwind.config = {
             <input id="manual-dev-port" type="number" required min="1" max="65535" value="9001" class="rounded border-outline bg-surface-card font-mono text-mono-sm text-on-surface px-3 py-2">
           </label>
         </div>
+        <div id="manual-dev-error" hidden class="px-3.5 py-2.5 rounded bg-error-container text-on-error-container border border-error/30 font-body text-body-sm"></div>
       </div>
       <footer class="flex items-center justify-end gap-3 px-6 py-4 bg-surface border-t border-outline-variant">
         <button type="button" onclick="document.getElementById('manual-device-modal').close()" class="px-4 py-2 rounded bg-surface-card border border-outline text-on-surface hover:bg-surface-subtle font-label text-label-md cursor-pointer">Hủy</button>
@@ -758,8 +785,13 @@ globalThis.tailwind.config = {
         </label>
         <label class="flex flex-col gap-1.5">
           <span class="font-label text-label-md text-on-surface">Mật Khẩu Mới</span>
-          <input id="cp-new-pass" type="password" required minlength="4" class="rounded border-outline bg-surface-card font-mono text-mono-sm px-3 py-2">
+          <input id="cp-new-pass" type="password" required minlength="1" maxlength="63" class="rounded border-outline bg-surface-card font-mono text-mono-sm px-3 py-2">
         </label>
+        <label class="flex flex-col gap-1.5">
+          <span class="font-label text-label-md text-on-surface">Nhập Lại Mật Khẩu Mới</span>
+          <input id="cp-confirm-pass" type="password" required minlength="1" maxlength="63" class="rounded border-outline bg-surface-card font-mono text-mono-sm px-3 py-2">
+        </label>
+        <p class="font-body text-body-sm text-on-surface-muted">1–63 ký tự ASCII không dấu cách và không chứa <code class="font-mono">|</code>.</p>
         <div id="cp-error" hidden class="px-3 py-2 rounded bg-error-container text-on-error-container border border-error/30 font-body text-body-sm"></div>
       </div>
       <footer class="flex items-center justify-end gap-3 px-6 py-4 bg-surface border-t border-outline-variant">
@@ -768,6 +800,31 @@ globalThis.tailwind.config = {
       </footer>
     </form>
   </dialog>
+
+  <!-- 6. Device Detail / Authenticated Status Modal -->
+  <dialog id="device-detail-modal" aria-labelledby="detail-modal-title" class="rounded-lg bg-surface-card text-on-surface-card border border-outline-variant shadow-xl p-0 w-full max-w-2xl">
+    <header class="flex items-start justify-between gap-4 px-6 py-4 border-b border-outline-variant">
+      <div class="flex flex-col gap-1">
+        <div class="flex items-center gap-2">
+          <span class="material-symbols-outlined text-primary text-title-lg" aria-hidden="true">info</span>
+          <h2 id="detail-modal-title" class="font-headline text-headline-md text-on-surface">Thông Tin &amp; Thông Số Thiết Bị</h2>
+        </div>
+        <p id="detail-modal-subtitle" class="font-mono text-mono-sm text-on-surface-muted">—</p>
+      </div>
+      <button type="button" onclick="document.getElementById('device-detail-modal').close()" aria-label="Đóng hộp thoại" class="inline-flex items-center justify-center w-8 h-8 rounded text-on-surface-muted hover:text-on-surface hover:bg-surface-subtle cursor-pointer">
+        <span class="material-symbols-outlined text-title-md" aria-hidden="true">close</span>
+      </button>
+    </header>
+    <div id="detail-modal-body" class="p-6 flex flex-col gap-4 max-h-[70vh] overflow-y-auto">
+      <p class="font-body text-body-sm text-on-surface-muted">Đang tải thông tin...</p>
+    </div>
+    <footer class="flex items-center justify-end gap-3 px-6 py-3 bg-surface border-t border-outline-variant">
+      <button type="button" onclick="document.getElementById('device-detail-modal').close()" class="px-4 py-2 rounded bg-surface-card border border-outline text-on-surface font-label text-label-md cursor-pointer">Đóng</button>
+    </footer>
+  </dialog>
+
+  <!-- Toast Notifications -->
+  <div id="toast-container" class="fixed bottom-5 right-5 z-50 flex flex-col gap-2 max-w-sm pointer-events-none" aria-live="polite"></div>
 
   <script src="/app.js"></script>
 </body>

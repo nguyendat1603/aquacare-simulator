@@ -1,0 +1,26 @@
+{
+  "ponds": [
+    {
+      "id": "POND-890A",
+      "name": "AO a1",
+      "species": "Tôm Thẻ Chân Trắng",
+      "location": "Khu A2",
+      "area_m2": 500,
+      "depth_m": 1.8,
+      "target_salinity": 20,
+      "target_oxygen": 6.5,
+      "target_ph_min": 7,
+      "target_ph_max": 8,
+      "devices": [
+        {
+          "id": "PHB-POND-01",
+          "type": "ENV_SENSOR",
+          "name": "Bơm nước",
+          "ip_address": "127.0.0.1",
+          "tcp_port": 9001,
+          "last_known_on": false
+        }
+      ]
+    }
+  ]
+}

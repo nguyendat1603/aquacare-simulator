@@ -278,18 +278,39 @@ function discoverDevices({
       } else {
         targets.push(DISCOVERY_MULTICAST_ADDR);
         targets.push('255.255.255.255');
+        targets.push('127.255.255.255');
         targets.push('127.0.0.1');
       }
 
-      for (const addr of targets) {
-        socket.send(scanPacket, 0, scanPacket.length, port, addr, () => {
-          // ignore individual send errors (e.g. broadcast disabled on some interfaces)
-        });
-      }
+      const sendProbes = () => {
+        if (finished) return;
+        for (const addr of targets) {
+          socket.send(scanPacket, 0, scanPacket.length, port, addr, () => {
+            // ignore individual send errors (e.g. broadcast disabled on some interfaces)
+          });
+        }
+      };
 
+      sendProbes();
+      if (timeout >= 400) {
+        setTimeout(sendProbes, Math.floor(timeout / 2));
+      }
       setTimeout(finish, timeout);
     });
   });
+}
+
+function parseInfoDeviceId(raw) {
+  if (typeof raw !== 'string') return null;
+  const lines = raw.split(/\r?\n/);
+  const prefix = '  ID             : ';
+  for (const line of lines) {
+    if (line.startsWith(prefix)) {
+      const id = line.slice(prefix.length).trim();
+      return id || null;
+    }
+  }
+  return null;
 }
 
 function parseAuthResponse(raw) {
@@ -455,6 +476,7 @@ module.exports = {
   TcpFramedClient,
   discoverDevices,
   parseScanResponse,
+  parseInfoDeviceId,
   parseAuthResponse,
   parseStatusResponse,
   parseLogsResponse,
