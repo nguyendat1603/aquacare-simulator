@@ -145,36 +145,115 @@ static int target_is_valid(const struct discovered_device *device)
            device->tcp_port != 0U;
 }
 
-static int info_matches_device(const void *message, uint32_t length,
-                               const char *expected_id)
+static int parse_info_port(const char *text, size_t length, uint16_t *out_port)
 {
-    static const char id_prefix[] = "  ID             : ";
-    const char *text = message;
-    size_t expected_length = strlen(expected_id);
-    size_t offset = 0;
+    unsigned long value = 0UL;
 
-    if (message == NULL || length == 0U ||
+    if (text == NULL || length == 0U || length > 5U || out_port == NULL) {
+        return -1;
+    }
+    for (size_t i = 0; i < length; ++i) {
+        unsigned char ch = (unsigned char)text[i];
+
+        if (ch < '0' || ch > '9') {
+            return -1;
+        }
+        value = value * 10UL + (unsigned long)(ch - '0');
+    }
+    if (value == 0UL || value > 65535UL) {
+        return -1;
+    }
+    *out_port = (uint16_t)value;
+    return 0;
+}
+
+static int info_matches_device(const void *message, uint32_t length,
+                               const struct discovered_device *expected,
+                               enum device_type *out_actual_type)
+{
+    static const char device_prefix[] = "Device: ";
+    static const char id_prefix[] = "  ID             : ";
+    static const char port_prefix[] = "  TCP Port       : ";
+    const char *text = message;
+    size_t expected_id_len;
+    size_t offset = 0;
+    int found_type = 0;
+    int id_matches = 0;
+    int port_matches = 0;
+    enum device_type actual_type = DEVICE_TYPE_UNKNOWN;
+
+    if (message == NULL || expected == NULL || length == 0U ||
         length > DEVICE_INFO_MAX_SIZE ||
         memchr(message, '\0', length) != NULL) {
         return 0;
     }
 
+    expected_id_len = strlen(expected->id);
+
     while (offset < length) {
         size_t line_length = 0;
+        size_t trimmed_length;
 
         while (offset + line_length < length &&
                text[offset + line_length] != '\n') {
             ++line_length;
         }
-        if (line_length == sizeof(id_prefix) - 1U + expected_length &&
-            memcmp(text + offset, id_prefix, sizeof(id_prefix) - 1U) == 0 &&
-            memcmp(text + offset + sizeof(id_prefix) - 1U,
-                   expected_id, expected_length) == 0) {
-            return 1;
+        trimmed_length = line_length;
+        if (trimmed_length > 0U && text[offset + trimmed_length - 1U] == '\r') {
+            --trimmed_length;
         }
+
+        if (trimmed_length > sizeof(device_prefix) - 1U &&
+            memcmp(text + offset, device_prefix,
+                   sizeof(device_prefix) - 1U) == 0) {
+            const char *type_start = text + offset + (sizeof(device_prefix) - 1U);
+            size_t rest_len = trimmed_length - (sizeof(device_prefix) - 1U);
+            size_t type_len = 0;
+            char type_buf[32];
+
+            while (type_len < rest_len && type_start[type_len] != ' ') {
+                ++type_len;
+            }
+            if (type_len > 0U && type_len < sizeof(type_buf)) {
+                memcpy(type_buf, type_start, type_len);
+                type_buf[type_len] = '\0';
+                if (device_type_from_string(type_buf, &actual_type) == 0 &&
+                    actual_type != DEVICE_TYPE_UNKNOWN) {
+                    found_type = 1;
+                }
+            }
+        } else if (trimmed_length == sizeof(id_prefix) - 1U + expected_id_len &&
+                   memcmp(text + offset, id_prefix,
+                          sizeof(id_prefix) - 1U) == 0 &&
+                   memcmp(text + offset + sizeof(id_prefix) - 1U,
+                          expected->id, expected_id_len) == 0) {
+            id_matches = 1;
+        } else if (trimmed_length > sizeof(port_prefix) - 1U &&
+                   memcmp(text + offset, port_prefix,
+                          sizeof(port_prefix) - 1U) == 0) {
+            uint16_t actual_port = 0U;
+
+            if (parse_info_port(text + offset + (sizeof(port_prefix) - 1U),
+                                trimmed_length - (sizeof(port_prefix) - 1U),
+                                &actual_port) == 0 &&
+                actual_port == expected->tcp_port) {
+                port_matches = 1;
+            }
+        }
+
         offset += line_length + (offset + line_length < length ? 1U : 0U);
     }
-    return 0;
+
+    if (!found_type || !id_matches || !port_matches) {
+        return 0;
+    }
+    if (expected->type != DEVICE_TYPE_UNKNOWN && actual_type != expected->type) {
+        return 0;
+    }
+    if (out_actual_type != NULL) {
+        *out_actual_type = actual_type;
+    }
+    return 1;
 }
 
 static int receive_info_and_verify(struct device_connection *connection)
@@ -182,6 +261,7 @@ static int receive_info_and_verify(struct device_connection *connection)
     static const char info_request[] = "INFO";
     void *reply = NULL;
     uint32_t reply_length = 0;
+    enum device_type actual_type = DEVICE_TYPE_UNKNOWN;
     int result = -1;
 
     if (tcp_send_message(connection->socket_fd, info_request,
@@ -199,7 +279,11 @@ static int receive_info_and_verify(struct device_connection *connection)
             return -1;
         }
     }
-    if (info_matches_device(reply, reply_length, connection->device.id)) {
+    if (info_matches_device(reply, reply_length, &connection->device,
+                            &actual_type)) {
+        if (connection->device.type == DEVICE_TYPE_UNKNOWN) {
+            connection->device.type = actual_type;
+        }
         result = 0;
     } else {
         errno = ENODEV;
@@ -330,7 +414,9 @@ int device_connection_open(struct device_connection *connection,
         device_connection_check_peer(connection) == 0) {
         if (strcmp(connection->device.id, device->id) == 0 &&
             strcmp(connection->device.ip_address, device->ip_address) == 0 &&
-            connection->device.tcp_port == device->tcp_port) {
+            connection->device.tcp_port == device->tcp_port &&
+            (device->type == DEVICE_TYPE_UNKNOWN ||
+             connection->device.type == device->type)) {
             return 0;
         }
         errno = EALREADY;
