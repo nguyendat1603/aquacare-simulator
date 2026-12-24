@@ -322,3 +322,49 @@ máy cho ăn và Controller trong hai terminal:
 Trong phiên client, nhập `set-feed 08:00 0.5` và `set-feed 17:30 1.0`.
 Để kiểm tra mô phỏng ngay, có thể thiết lập thời điểm hiện tại theo giờ địa
 phương; mỗi lịch chỉ được kích hoạt một lần trong ngày.
+
+## Unit Test (Coverage > 90%) & Kiểm thử chịu tải (Load Test)
+
+Chi tiết đầy đủ xem thêm trong [TESTING.md](TESTING.md).
+
+### 1. Chạy Unit Test & đo Code Coverage (> 90%)
+
+- **Node.js Bridge** (`node:test` tích hợp sẵn, không cần cài thêm package; tổng line coverage đạt **91.81% – 91.90%**, mọi file đều **> 90%**: `ponds.js` 99.32%, `protocol.js` 91.80%, `server.js` 90.26%):
+
+```sh
+cd frontend
+npm test
+npm run test:coverage
+```
+
+- **Backend C** (biên dịch 8 module lõi bằng `gcc --coverage`, chạy 8 bộ `test_*.c`, xuất bảng `gcov` từng file và kiểm tra ngưỡng **≥ 90%** trên Ubuntu/WSL):
+
+```sh
+bash scripts/run_c_coverage.sh
+```
+
+### 2. Kiểm thử khả năng chịu tải (Load Test)
+
+- **Node.js Bridge HTTP + TCP Framed Load Test** (`frontend/test/load_test.js` — chạy trên 15 thiết bị TCP framing mô phỏng cô lập, không ảnh hưởng `ponds.json`, đo throughput và latency `p50/p95/p99/max`):
+
+```sh
+cd frontend
+npm run test:load
+```
+
+Kết quả tham khảo (0.00% lỗi ngoài dự kiến, tổng 1.310 requests):
+- **HTTP API Burst** (750 reqs, 30 concurrent): **~4,057 req/s**, `p50/p95/p99 = 6.5 / 13.5 / 26.6 ms`
+- **Auth Control & PH Sync Load** (360 reqs, 15 concurrent): **~3,016 req/s**, `p50/p95/p99 = 3.9 / 7.0 / 26.0 ms`
+- **Connect / Auth / Churn + 409 mismatch** (200 reqs / 50 chu kỳ, 10 concurrent): **~2,479 req/s**, `p50/p95/p99 = 5.0 / 6.4 / 6.9 ms`
+
+- **Backend C TCP Multi-client Load Test** (`test_load.c` — mặc định 20 luồng POSIX `pthread` đồng thời × 50 lệnh xác thực + `INFO`/`AUTH` = 1.040 gói TCP framing, kiểm tra SLA `0% error` & `p99 < 500 ms` trên Ubuntu/WSL):
+
+```sh
+gcc -Wall -Wextra -std=c11 -pthread tcp_stream.c device.c auth.c control.c test_load.c -o test_load
+
+# Tự khởi chạy device_server trên cổng tạm và test chịu tải:
+./test_load --self-test 20 50
+
+# Hoặc trỏ trực tiếp vào một device_server đang chạy:
+./test_load 127.0.0.1 9002 123456 20 50
+```
