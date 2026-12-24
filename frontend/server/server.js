@@ -262,6 +262,7 @@ function createBridgeApp({ pondStorePath } = {}) {
       last_dosed_kg: lastDosedKg,
       last_dosed_ph: lastDosedPh,
       last_dosed_at: lastDosedAt,
+      just_dosed: Boolean(session.just_dosed),
       operational_state: operationalState,
     };
   }
@@ -280,8 +281,12 @@ function createBridgeApp({ pondStorePath } = {}) {
     }
 
     if (session.ph_sync_in_flight) {
+      session.ph_sync_rerun = true;
+      session.ph_sync_rerun_force = Boolean(session.ph_sync_rerun_force || force);
       return { synced: false, skipped: true, reason: 'in_flight' };
     }
+
+    session.just_dosed = false;
 
     const assigned = session.device_id ? pondStore.findDevicePond(session.device_id) : null;
     const pond = assigned ? assigned.pond : null;
@@ -324,6 +329,13 @@ function createBridgeApp({ pondStorePath } = {}) {
 
     const prev = session.last_synced_ph;
     const isPending = pendingPhSync.has(session.device_id);
+    const deviceOn = Boolean(session.status && session.status.is_on);
+    const needsDosingTrigger =
+      deviceOn &&
+      hasValidSensorPh &&
+      sensorPh < phMin &&
+      params.dosed_low_ph === false;
+
     const deviceMatchesDesired =
       deviceLimeKg !== null &&
       Math.abs(deviceLimeKg - limeKg) < 0.005 &&
@@ -338,6 +350,7 @@ function createBridgeApp({ pondStorePath } = {}) {
     if (
       !force &&
       !isPending &&
+      !needsDosingTrigger &&
       !session.last_sync_error &&
       deviceMatchesDesired &&
       prev &&
@@ -375,17 +388,32 @@ function createBridgeApp({ pondStorePath } = {}) {
       session.last_sync_error = null;
       pendingPhSync.delete(session.device_id);
 
+      const prevCount =
+        Number.isFinite(Number(params.dosing_count)) ? Number(params.dosing_count) : 0;
+
       const { status } = await refreshSessionStatus(session);
+      const nextCount =
+        status && status.params && Number.isFinite(Number(status.params.dosing_count))
+          ? Number(status.params.dosing_count)
+          : prevCount;
+      session.just_dosed = nextCount > prevCount;
       if (status && status.is_on && hasValidSensorPh && sensorPh < phMin) {
         await inspectAutoLimeLogs(session);
       }
-      return { synced: true, raw, status };
+      return { synced: true, raw, status, just_dosed: session.just_dosed };
     } catch (err) {
       session.last_sync_error = err.message || 'Sync failed';
       if (session.device_id) pendingPhSync.add(session.device_id);
       throw err;
     } finally {
       session.ph_sync_in_flight = false;
+      if (session.ph_sync_rerun) {
+        const rerunForce = Boolean(session.ph_sync_rerun_force);
+        session.ph_sync_rerun = false;
+        session.ph_sync_rerun_force = false;
+        // Bounded follow-up pass so concurrent events are never silently dropped
+        syncPhBalancerSession(session, { force: rerunForce }).catch(() => {});
+      }
     }
   }
 
@@ -973,6 +1001,13 @@ function createBridgeApp({ pondStorePath } = {}) {
         if (stateStr !== 'ON' && stateStr !== 'OFF') {
           return sendJson(res, 400, { ok: false, error: 'power must be ON, OFF, or boolean' });
         }
+        const prevDosingCount =
+          session.device_type === 'PH_BALANCER' &&
+          session.status &&
+          session.status.params &&
+          Number.isFinite(Number(session.status.params.dosing_count))
+            ? Number(session.status.params.dosing_count)
+            : 0;
         const raw = await session.client.sendCommand(
           `SET_POWER ${session.app_id} ${session.token} ${stateStr}`
         );
@@ -984,6 +1019,19 @@ function createBridgeApp({ pondStorePath } = {}) {
         if (session.device_type === 'PH_BALANCER') {
           if (stateStr === 'ON') {
             await syncPhBalancerSession(session, { force: true });
+            const latestStatus = session.status || status;
+            const nextDosingCount =
+              latestStatus &&
+              latestStatus.params &&
+              Number.isFinite(Number(latestStatus.params.dosing_count))
+                ? Number(latestStatus.params.dosing_count)
+                : prevDosingCount;
+            if (nextDosingCount > prevDosingCount) {
+              session.just_dosed = true;
+              await inspectAutoLimeLogs(session);
+            }
+          } else {
+            session.just_dosed = false;
           }
           return sendJson(res, 200, {
             ok: true,
@@ -1122,7 +1170,14 @@ function createBridgeApp({ pondStorePath } = {}) {
           pendingPhSync.delete(session.device_id);
         }
 
+        const prevCount =
+          Number.isFinite(Number(currentParams.dosing_count)) ? Number(currentParams.dosing_count) : 0;
         const { status } = await refreshSessionStatus(session);
+        const nextCount =
+          status && status.params && Number.isFinite(Number(status.params.dosing_count))
+            ? Number(status.params.dosing_count)
+            : prevCount;
+        session.just_dosed = nextCount > prevCount;
         if (status && status.is_on && currentPh !== null && currentPh < phMin) {
           await inspectAutoLimeLogs(session);
         }

@@ -311,7 +311,8 @@
     const kg = Number(phSync.last_dosed_kg) || 0;
     if (count <= 0 || kg <= 0) return false;
     const prevCount = state.lastNotifiedAutoLime.get(devId) || 0;
-    if (count <= prevCount) return false;
+    if (!phSync.just_dosed && count <= prevCount) return false;
+    if (count <= prevCount && prevCount > 0) return false;
     state.lastNotifiedAutoLime.set(devId, count);
     const phText = typeof phSync.last_dosed_ph === 'number' ? phSync.last_dosed_ph.toFixed(2) : (typeof phSync.sensor_ph === 'number' ? phSync.sensor_ph.toFixed(2) : '--');
     const phMinText = typeof phSync.pond_ph_min === 'number' ? phSync.pond_ph_min.toFixed(2) : '--';
@@ -650,7 +651,10 @@
         sensor.last_known_on = nextPower === 'ON';
         appendLog('CONTROL', sensor.id, `Đã chuyển nguồn cảm biến sang ${nextPower === 'ON' ? 'BẬT' : 'TẮT'}`);
         showToast('success', `${sensor.id}: ${nextPower === 'ON' ? 'Đã BẬT' : 'Đã TẮT'}`);
+        await loadSessions();
         renderTelemetry();
+        renderDevicesGrid();
+        renderSidebar();
       } catch (err) {
         await handleDeviceApiError(err, sensor, 'Lỗi bật/tắt cảm biến');
       }
