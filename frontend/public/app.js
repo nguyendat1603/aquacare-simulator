@@ -83,17 +83,63 @@
     return `${dev.ip_address}:${dev.tcp_port}`;
   }
 
-  function getSession(dev) {
-    const key = deviceKey(dev);
-    if (state.sessions.has(key)) return state.sessions.get(key);
-    for (const s of state.sessions.values()) {
-      if (s.device_id && s.device_id === dev.id) return s;
-    }
-    return null;
+  function expectedIdentityFields(dev) {
+    if (!dev) return {};
+    return {
+      expected_device_id: dev.id,
+      expected_device_type: dev.type,
+      expected_tcp_port: Number(dev.tcp_port),
+    };
   }
 
-  function isDeviceConnected(sess) {
-    return Boolean(sess && sess.state === 'CONNECTED' && sess.authenticated !== false);
+  function expectedIdentityQuery(dev) {
+    if (!dev) return '';
+    const params = new URLSearchParams();
+    if (dev.id) params.set('expected_device_id', dev.id);
+    if (dev.type) params.set('expected_device_type', dev.type);
+    if (dev.tcp_port !== undefined && dev.tcp_port !== null) {
+      params.set('expected_tcp_port', String(Number(dev.tcp_port)));
+    }
+    const qs = params.toString();
+    return qs ? `?${qs}` : '';
+  }
+
+  function sessionMatchesDevice(sess, dev) {
+    if (!sess || !dev) return false;
+    if (sess.key !== deviceKey(dev)) return false;
+    if (sess.host && sess.host !== dev.ip_address) return false;
+    if (sess.port !== undefined && Number(sess.port) !== Number(dev.tcp_port)) return false;
+    if (dev.id && sess.device_id !== dev.id) return false;
+    if (dev.type && sess.device_type !== dev.type) return false;
+    return true;
+  }
+
+  function getSession(dev) {
+    if (!dev) return null;
+    const key = deviceKey(dev);
+    const sess = state.sessions.get(key);
+    if (!sess) return null;
+    return sessionMatchesDevice(sess, dev) ? sess : null;
+  }
+
+  function isDeviceConnected(sess, dev = null) {
+    if (!sess || sess.state !== 'CONNECTED' || sess.authenticated !== true) return false;
+    if (sess.verified_identity === false) return false;
+    if (dev && !sessionMatchesDevice(sess, dev)) return false;
+    return true;
+  }
+
+  function clearDeviceUiCache(devId, key = null) {
+    if (key) {
+      state.sessions.delete(key);
+      state.openDrawers.delete(key);
+    }
+    for (const [sessKey, sess] of state.sessions.entries()) {
+      if (devId && sess.device_id === devId) {
+        state.sessions.delete(sessKey);
+        state.openDrawers.delete(sessKey);
+      }
+    }
   }
 
   function deviceIsOn(dev, sess) {
@@ -204,10 +250,16 @@
     const devId = dev?.id || 'Thiết bị';
     appendLog('ERROR', devId, `${contextLabel}: ${err.message}`);
     showToast('error', `${contextLabel}: ${err.message}`);
+    if (err.status === 409 || err.code === 'DEVICE_IDENTITY_MISMATCH') {
+      if (dev) clearDeviceUiCache(dev.id, deviceKey(dev));
+      await loadSessions();
+      renderAll();
+      return;
+    }
     if (err.status === 401 || err.code === 'UNAUTHENTICATED') {
       await loadSessions();
       renderAll();
-      if (dev) openAuthModal(dev.id, dev.ip_address, dev.tcp_port);
+      if (dev) openAuthModal(dev);
     }
   }
 
@@ -266,7 +318,8 @@
 
   async function refreshDeviceStatus(key, silent = false, dev = null) {
     try {
-      const res = await api('GET', `/api/devices/${encodeURIComponent(key)}/status`);
+      const qs = expectedIdentityQuery(dev);
+      const res = await api('GET', `/api/devices/${encodeURIComponent(key)}/status${qs}`);
       const sess = state.sessions.get(key);
       if (sess && res.status) {
         sess.status = res.status;
@@ -283,7 +336,11 @@
     } catch (err) {
       if (!silent) {
         await handleDeviceApiError(err, dev, 'Lỗi đọc trạng thái');
-      } else if (err.status === 401) {
+      } else if (err.status === 401 || err.status === 409 || err.code === 'DEVICE_IDENTITY_MISMATCH') {
+        if (err.status === 409 || err.code === 'DEVICE_IDENTITY_MISMATCH') {
+          appendLog('ERROR', dev?.id || key, `Phiên bị hủy do sai danh tính thiết bị: ${err.message}`);
+          if (dev) clearDeviceUiCache(dev.id, key);
+        }
         await loadSessions();
         renderTelemetry();
         renderDevicesGrid();
@@ -542,7 +599,7 @@
     `;
 
     actionsEl.querySelector('[data-action="sensor-connect"]')?.addEventListener('click', () => {
-      openAuthModal(sensor.id, sensor.ip_address, sensor.tcp_port);
+      openAuthModal(sensor);
     });
     actionsEl.querySelector('[data-action="sensor-refresh"]')?.addEventListener('click', () => {
       refreshDeviceStatus(key, false, sensor);
@@ -553,12 +610,15 @@
     actionsEl.querySelector('[data-action="sensor-power"]')?.addEventListener('click', async () => {
       if (!connected) {
         showToast('warning', 'Cần kết nối & xác thực cảm biến trước khi bật/tắt.');
-        openAuthModal(sensor.id, sensor.ip_address, sensor.tcp_port);
+        openAuthModal(sensor);
         return;
       }
       const nextPower = isOn ? 'OFF' : 'ON';
       try {
-        const res = await api('POST', `/api/devices/${encodeURIComponent(sess.key)}/power`, { power: nextPower });
+        const res = await api('POST', `/api/devices/${encodeURIComponent(sess.key)}/power`, {
+          power: nextPower,
+          ...expectedIdentityFields(sensor),
+        });
         if (res.status) sess.status = res.status;
         sensor.last_known_on = nextPower === 'ON';
         appendLog('CONTROL', sensor.id, `Đã chuyển nguồn cảm biến sang ${nextPower === 'ON' ? 'BẬT' : 'TẮT'}`);
@@ -574,10 +634,10 @@
     actionsEl.querySelector('[data-action="sensor-pass"]')?.addEventListener('click', () => {
       if (!connected) {
         showToast('warning', 'Cần kết nối cảm biến trước khi đổi mật khẩu.');
-        openAuthModal(sensor.id, sensor.ip_address, sensor.tcp_port);
+        openAuthModal(sensor);
         return;
       }
-      openChangePassModal(sensor.id, sess.key);
+      openChangePassModal(sensor, sess.key);
     });
     actionsEl.querySelector('[data-action="sensor-logs"]')?.addEventListener('click', async () => {
       document.getElementById('log-device-filter').value = sensor.id;
@@ -883,8 +943,12 @@
   }
 
   async function removeDeviceFromPond(pond, devId) {
+    const existing = (pond.devices || []).find((d) => d.id === devId);
+    const oldKey = existing ? deviceKey(existing) : null;
     try {
       await api('DELETE', `/api/ponds/${encodeURIComponent(pond.id)}/devices/${encodeURIComponent(devId)}`);
+      clearDeviceUiCache(devId, oldKey);
+      await loadSessions();
       await loadPonds();
       appendLog('SYSTEM', devId, `Đã gỡ thiết bị khỏi ${pond.name}`);
       showToast('info', `Đã gỡ ${devId} khỏi ${pond.name}`);
@@ -906,7 +970,7 @@
     grid.querySelectorAll('[data-action="connect"]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const d = devByKey.get(btn.dataset.key);
-        if (d) openAuthModal(d.id, d.ip_address, d.tcp_port);
+        if (d) openAuthModal(d);
       });
     });
 
@@ -929,14 +993,17 @@
         const key = btn.dataset.key;
         const d = devByKey.get(key);
         const sess = d ? getSession(d) : null;
-        if (!isDeviceConnected(sess)) {
+        if (!isDeviceConnected(sess, d)) {
           showToast('warning', 'Cần kết nối & xác thực thiết bị trước khi bật/tắt nguồn.');
-          if (d) openAuthModal(d.id, d.ip_address, d.tcp_port);
+          if (d) openAuthModal(d);
           return;
         }
         const nextPower = btn.getAttribute('aria-checked') === 'true' ? 'OFF' : 'ON';
         try {
-          const res = await api('POST', `/api/devices/${encodeURIComponent(sess.key)}/power`, { power: nextPower });
+          const res = await api('POST', `/api/devices/${encodeURIComponent(sess.key)}/power`, {
+            power: nextPower,
+            ...expectedIdentityFields(d),
+          });
           if (res.status) sess.status = res.status;
           d.last_known_on = nextPower === 'ON';
           appendLog('CONTROL', d.id, `Đã chuyển trạng thái nguồn sang ${nextPower === 'ON' ? 'BẬT' : 'TẮT'}`);
@@ -976,9 +1043,9 @@
       btn.addEventListener('click', () => {
         const d = devByKey.get(btn.dataset.key);
         const sess = d ? getSession(d) : null;
-        if (!isDeviceConnected(sess)) {
+        if (!isDeviceConnected(sess, d)) {
           showToast('warning', 'Cần kết nối thiết bị trước khi đọc trạng thái.');
-          if (d) openAuthModal(d.id, d.ip_address, d.tcp_port);
+          if (d) openAuthModal(d);
           return;
         }
         refreshDeviceStatus(sess.key, false, d);
@@ -989,12 +1056,12 @@
       btn.addEventListener('click', () => {
         const d = devByKey.get(btn.dataset.key);
         const sess = d ? getSession(d) : null;
-        if (!isDeviceConnected(sess)) {
+        if (!isDeviceConnected(sess, d)) {
           showToast('warning', 'Cần kết nối thiết bị trước khi đổi mật khẩu.');
-          if (d) openAuthModal(d.id, d.ip_address, d.tcp_port);
+          if (d) openAuthModal(d);
           return;
         }
-        openChangePassModal(d.id, sess.key);
+        openChangePassModal(d, sess.key);
       });
     });
 
@@ -1030,9 +1097,9 @@
         const key = btn.dataset.key;
         const d = devByKey.get(key);
         const sess = d ? getSession(d) : null;
-        if (!isDeviceConnected(sess)) {
+        if (!isDeviceConnected(sess, d)) {
           showToast('warning', 'Cần kết nối thiết bị trước khi cấu hình.');
-          return openAuthModal(d.id, d.ip_address, d.tcp_port);
+          return openAuthModal(d);
         }
         const v = Number(card.querySelector('[data-field="pump-v"]').value);
         const t = Number(card.querySelector('[data-field="pump-t"]').value);
@@ -1044,6 +1111,7 @@
           const res = await api('POST', `/api/devices/${encodeURIComponent(sess.key)}/pump`, {
             flow_rate_m3_per_h: v,
             duration_hours: t,
+            ...expectedIdentityFields(d),
           });
           if (res.status) sess.status = res.status;
           state.openDrawers.delete(key);
@@ -1063,9 +1131,9 @@
         const key = btn.dataset.key;
         const d = devByKey.get(key);
         const sess = d ? getSession(d) : null;
-        if (!isDeviceConnected(sess)) {
+        if (!isDeviceConnected(sess, d)) {
           showToast('warning', 'Cần kết nối thiết bị trước khi cấu hình.');
-          return openAuthModal(d.id, d.ip_address, d.tcp_port);
+          return openAuthModal(d);
         }
         const rpm = Number(card.querySelector('[data-field="aer-rpm"]').value);
         const schedules = card.querySelector('[data-field="aer-sched"]').value.trim();
@@ -1081,6 +1149,7 @@
           const res = await api('POST', `/api/devices/${encodeURIComponent(sess.key)}/aerator`, {
             speed_rpm: rpm,
             schedules,
+            ...expectedIdentityFields(d),
           });
           if (res.status) sess.status = res.status;
           state.openDrawers.delete(key);
@@ -1100,9 +1169,9 @@
         const key = btn.dataset.key;
         const d = devByKey.get(key);
         const sess = d ? getSession(d) : null;
-        if (!isDeviceConnected(sess)) {
+        if (!isDeviceConnected(sess, d)) {
           showToast('warning', 'Cần kết nối thiết bị trước khi cấu hình.');
-          return openAuthModal(d.id, d.ip_address, d.tcp_port);
+          return openAuthModal(d);
         }
         const lime_kg = Number(card.querySelector('[data-field="ph-wca"]').value);
         const ph_min = Number(card.querySelector('[data-field="ph-min"]').value);
@@ -1111,7 +1180,7 @@
           showToast('error', 'Thông số pH không hợp lệ: Wca trong (0, 1000], pHmin trong (0, 14].');
           return;
         }
-        const payload = { lime_kg, ph_min };
+        const payload = { lime_kg, ph_min, ...expectedIdentityFields(d) };
         if (curRaw !== '') {
           const curPh = Number(curRaw);
           if (!Number.isFinite(curPh) || curPh < 0 || curPh > 14) {
@@ -1141,9 +1210,9 @@
         const key = btn.dataset.key;
         const d = devByKey.get(key);
         const sess = d ? getSession(d) : null;
-        if (!isDeviceConnected(sess)) {
+        if (!isDeviceConnected(sess, d)) {
           showToast('warning', 'Cần kết nối thiết bị trước khi cho ăn.');
-          return openAuthModal(d.id, d.ip_address, d.tcp_port);
+          return openAuthModal(d);
         }
         const rawWf = card.querySelector('[data-field="feed-now-wf"]').value.trim();
         const feed_kg = Number(rawWf);
@@ -1152,7 +1221,10 @@
           return;
         }
         try {
-          const res = await api('POST', `/api/devices/${encodeURIComponent(sess.key)}/feed-now`, { feed_kg });
+          const res = await api('POST', `/api/devices/${encodeURIComponent(sess.key)}/feed-now`, {
+            feed_kg,
+            ...expectedIdentityFields(d),
+          });
           if (res.status) sess.status = res.status;
           appendLog('CONTROL', d.id, `Đã cho ăn thủ công: Wf=${feed_kg} kg`);
           showToast('success', `${d.id}: Đã cho ăn ngay ${feed_kg} kg!`);
@@ -1170,9 +1242,9 @@
         const key = btn.dataset.key;
         const d = devByKey.get(key);
         const sess = d ? getSession(d) : null;
-        if (!isDeviceConnected(sess)) {
+        if (!isDeviceConnected(sess, d)) {
           showToast('warning', 'Cần kết nối thiết bị trước khi lập lịch.');
-          return openAuthModal(d.id, d.ip_address, d.tcp_port);
+          return openAuthModal(d);
         }
         const time = card.querySelector('[data-field="feed-time"]').value.trim();
         const feed_kg = Number(card.querySelector('[data-field="feed-wf"]').value);
@@ -1185,7 +1257,11 @@
           return;
         }
         try {
-          const res = await api('POST', `/api/devices/${encodeURIComponent(sess.key)}/feed`, { time, feed_kg });
+          const res = await api('POST', `/api/devices/${encodeURIComponent(sess.key)}/feed`, {
+            time,
+            feed_kg,
+            ...expectedIdentityFields(d),
+          });
           if (res.status) sess.status = res.status;
           state.openDrawers.delete(key);
           appendLog('SCHEDULE', d.id, `Đã lưu lịch cho ăn: ${time} -> ${feed_kg} kg`);
@@ -1224,7 +1300,8 @@
 
     if (connected) {
       try {
-        const stRes = await api('GET', `/api/devices/${encodeURIComponent(sess.key)}/status`);
+        const qs = expectedIdentityQuery(dev);
+        const stRes = await api('GET', `/api/devices/${encodeURIComponent(sess.key)}/status${qs}`);
         statusObj = stRes.status;
         statusRaw = stRes.raw;
         sess.status = statusObj;
@@ -1232,6 +1309,11 @@
         renderDevicesGrid();
       } catch (err) {
         errors.push(`GET_STATUS: ${err.message}`);
+        if (err.status === 409 || err.code === 'DEVICE_IDENTITY_MISMATCH') {
+          clearDeviceUiCache(dev.id, deviceKey(dev));
+          await loadSessions();
+          renderAll();
+        }
       }
     }
 
@@ -1294,7 +1376,13 @@
   async function fetchDeviceLogs(key, devId, dev = null) {
     const count = Number(document.getElementById('log-count-select')?.value) || 10;
     try {
-      const res = await api('GET', `/api/devices/${encodeURIComponent(key)}/logs?count=${count}`);
+      const qs = new URLSearchParams({ count: String(count) });
+      if (dev?.id) qs.set('expected_device_id', dev.id);
+      if (dev?.type) qs.set('expected_device_type', dev.type);
+      if (dev?.tcp_port !== undefined && dev?.tcp_port !== null) {
+        qs.set('expected_tcp_port', String(Number(dev.tcp_port)));
+      }
+      const res = await api('GET', `/api/devices/${encodeURIComponent(key)}/logs?${qs.toString()}`);
       const entries = res.entries || [];
       let added = 0;
       for (const rawLine of entries) {
@@ -1359,9 +1447,14 @@
     }
   }
 
-  function openAuthModal(devId, host, port) {
-    state.authTarget = { id: devId, host, port: Number(port) };
-    document.getElementById('auth-dev-id').textContent = devId;
+  function openAuthModal(devOrId, hostArg, portArg, typeArg) {
+    const isObj = devOrId && typeof devOrId === 'object';
+    const id = isObj ? devOrId.id : devOrId;
+    const host = isObj ? devOrId.ip_address : hostArg;
+    const port = Number(isObj ? devOrId.tcp_port : portArg);
+    const type = isObj ? devOrId.type : (typeArg || null);
+    state.authTarget = { id, host, port, type };
+    document.getElementById('auth-dev-id').textContent = type ? `${id} (${type})` : id;
     document.getElementById('auth-ip-port').textContent = `${host}:${port}`;
     document.getElementById('auth-error').hidden = true;
     setStepStyle('step-conn', 'idle');
@@ -1373,6 +1466,7 @@
   async function disconnectDevice(key, devId) {
     try {
       await api('POST', '/api/disconnect', { key });
+      clearDeviceUiCache(devId, key);
       await loadSessions();
       appendLog('AUTH', devId, `Đã ngắt kết nối phiên TCP (${key})`);
       showToast('info', `Đã ngắt kết nối ${devId}`);
@@ -1383,9 +1477,12 @@
     }
   }
 
-  function openChangePassModal(devId, key) {
-    state.changePassTarget = { id: devId, key };
-    document.getElementById('change-pass-dev-id').textContent = `${devId} (${key})`;
+  function openChangePassModal(devOrId, key) {
+    const isObj = devOrId && typeof devOrId === 'object';
+    const id = isObj ? devOrId.id : devOrId;
+    const dev = isObj ? devOrId : null;
+    state.changePassTarget = { id, key, dev };
+    document.getElementById('change-pass-dev-id').textContent = `${id} (${key})`;
     document.getElementById('cp-old-pass').value = '';
     document.getElementById('cp-new-pass').value = '';
     document.getElementById('cp-confirm-pass').value = '';
@@ -1529,6 +1626,8 @@
           });
           const targetPondName = res.pond?.name || pond.name;
           const targetPondId = res.pond?.id || pondId;
+          clearDeviceUiCache(d.id);
+          await loadSessions();
           await loadPonds();
           updateScannerPondOptions(targetPondId);
           appendLog('SYSTEM', d.id, `Đã thêm thiết bị vào ${targetPondName} (${targetPondId})`);
@@ -1750,6 +1849,8 @@
         const res = await api('POST', `/api/ponds/${encodeURIComponent(targetPondId)}/devices`, payload);
         const savedPondName = res.pond?.name || pond.name;
         const savedPondId = res.pond?.id || targetPondId;
+        clearDeviceUiCache(payload.id);
+        await loadSessions();
         await loadPonds();
         appendLog('SYSTEM', payload.id, `Đã thêm thủ công thiết bị vào ${savedPondName} (${savedPondId})`);
         showToast('success', `Đã thêm ${payload.id} vào ${savedPondName}`);
@@ -1774,7 +1875,7 @@
     document.getElementById('auth-form').addEventListener('submit', async (e) => {
       e.preventDefault();
       if (!state.authTarget) return;
-      const { id, host, port } = state.authTarget;
+      const { id, host, port, type } = state.authTarget;
       const password = document.getElementById('auth-pass').value;
       const errEl = document.getElementById('auth-error');
       const submitBtn = document.getElementById('btn-submit-auth');
@@ -1788,12 +1889,15 @@
       try {
         setStepStyle('step-conn', 'done');
         setStepStyle('step-auth', 'active');
-        const res = await api('POST', '/api/connect', {
+        const connectBody = {
           host,
           port,
           password,
           expected_device_id: id,
-        });
+          expected_tcp_port: Number(port),
+        };
+        if (type) connectBody.expected_device_type = type;
+        const res = await api('POST', '/api/connect', connectBody);
         setStepStyle('step-auth', 'done');
         setStepStyle('step-done', 'done');
         await loadSessions();
@@ -1804,10 +1908,20 @@
         renderAll();
         setTimeout(() => document.getElementById('auth-modal').close(), 350);
       } catch (err) {
-        setStepStyle('step-auth', 'error');
+        if (err.status === 409 || err.code === 'DEVICE_IDENTITY_MISMATCH') {
+          setStepStyle('step-conn', 'error');
+          setStepStyle('step-auth', 'idle');
+          setStepStyle('step-done', 'idle');
+          clearDeviceUiCache(id, `${host}:${port}`);
+          await loadSessions();
+          renderAll();
+        } else {
+          setStepStyle('step-auth', 'error');
+        }
         errEl.textContent = err.message;
         errEl.hidden = false;
-        appendLog('ERROR', id, `Xác thực thất bại: ${err.message}`);
+        appendLog('ERROR', id, `Kết nối/xác thực thất bại: ${err.message}`);
+        showToast('error', err.message);
       } finally {
         submitBtn.disabled = false;
       }
@@ -1817,7 +1931,7 @@
     document.getElementById('change-pass-form').addEventListener('submit', async (e) => {
       e.preventDefault();
       if (!state.changePassTarget) return;
-      const { id, key } = state.changePassTarget;
+      const { id, key, dev } = state.changePassTarget;
       const old_password = document.getElementById('cp-old-pass').value;
       const new_password = document.getElementById('cp-new-pass').value;
       const confirm_password = document.getElementById('cp-confirm-pass').value;
@@ -1836,7 +1950,11 @@
       }
 
       try {
-        await api('POST', `/api/devices/${encodeURIComponent(key)}/password`, { old_password, new_password });
+        await api('POST', `/api/devices/${encodeURIComponent(key)}/password`, {
+          old_password,
+          new_password,
+          ...expectedIdentityFields(dev),
+        });
         appendLog('AUTH', id, 'Đã đổi mật khẩu thiết bị thành công (áp dụng cho các lần kết nối mới)');
         showToast('success', `${id}: Đổi mật khẩu thành công`);
         document.getElementById('change-pass-modal').close();
@@ -1844,6 +1962,11 @@
         errEl.textContent = err.message;
         errEl.hidden = false;
         appendLog('ERROR', id, `Lỗi đổi mật khẩu: ${err.message}`);
+        if (err.status === 409 || err.code === 'DEVICE_IDENTITY_MISMATCH') {
+          clearDeviceUiCache(id, key);
+          await loadSessions();
+          renderAll();
+        }
       }
     });
   }
