@@ -48,6 +48,7 @@
     authTarget: null, // { id, host, port }
     changePassTarget: null, // { id, key }
     editingPondId: null, // null = create mode
+    manualDevicePondId: null, // pond ID captured when opening manual add modal
   };
 
   // --- Utilities ---
@@ -424,6 +425,7 @@
     nav.querySelectorAll('.pond-nav-btn').forEach((btn) => {
       btn.addEventListener('click', () => {
         state.selectedPondId = btn.dataset.pondId;
+        updateScannerPondOptions(state.selectedPondId);
         switchView('dashboard');
         renderAll();
         const pond = getSelectedPond();
@@ -1418,21 +1420,32 @@
   }
 
   // --- UDP Scanner ---
-  function updateScannerPondOptions() {
+  function updateScannerPondOptions(preferredPondId = null) {
     const sel = document.getElementById('scan-target-pond');
     if (!sel) return;
     if (state.ponds.length === 0) {
       sel.innerHTML = `<option value="">(Chưa có ao nuôi)</option>`;
       return;
     }
-    const prev = sel.value || state.selectedPondId;
+    const scannerOpen = Boolean(document.getElementById('scanner-modal')?.open);
+    const desiredId =
+      preferredPondId !== null
+        ? preferredPondId
+        : scannerOpen
+          ? sel.value
+          : state.selectedPondId;
     sel.innerHTML = state.ponds.map((p) => `<option value="${esc(p.id)}">${esc(p.name)} (${esc(p.id)})</option>`).join('');
-    if (state.ponds.some((p) => p.id === prev)) sel.value = prev;
-    else if (state.selectedPondId) sel.value = state.selectedPondId;
+    if (desiredId && state.ponds.some((p) => p.id === desiredId)) {
+      sel.value = desiredId;
+    } else if (state.selectedPondId && state.ponds.some((p) => p.id === state.selectedPondId)) {
+      sel.value = state.selectedPondId;
+    } else {
+      sel.value = '';
+    }
   }
 
   function openScannerModal() {
-    updateScannerPondOptions();
+    updateScannerPondOptions(state.selectedPondId);
     document.getElementById('scan-port').value = state.settings.udpPort;
     showBoxMessage('scan-feedback', 'info', '');
     renderScanResults();
@@ -1499,14 +1512,14 @@
       addBtn.addEventListener('click', async () => {
         const pondId = document.getElementById('scan-target-pond').value;
         const pond = state.ponds.find((p) => p.id === pondId);
-        if (!pond) {
-          showBoxMessage('scan-feedback', 'error', 'Hãy tạo một ao nuôi trước khi thêm thiết bị.');
-          showToast('warning', 'Chưa có ao nuôi nào để thêm thiết bị.');
+        if (!pondId || !pond) {
+          showBoxMessage('scan-feedback', 'error', 'Hãy chọn một ao nuôi hợp lệ trước khi thêm thiết bị.');
+          showToast('warning', 'Chưa chọn ao nuôi hợp lệ để thêm thiết bị.');
           return;
         }
         const d = devices[Number(addBtn.dataset.addScanIdx)];
         try {
-          await api('POST', `/api/ponds/${encodeURIComponent(pond.id)}/devices`, {
+          const res = await api('POST', `/api/ponds/${encodeURIComponent(pondId)}/devices`, {
             id: d.id,
             type: d.type,
             name: d.name || d.id,
@@ -1514,11 +1527,13 @@
             tcp_port: d.tcp_port,
             is_on: Boolean(d.is_on),
           });
+          const targetPondName = res.pond?.name || pond.name;
+          const targetPondId = res.pond?.id || pondId;
           await loadPonds();
-          state.selectedPondId = pond.id;
-          appendLog('SYSTEM', d.id, `Đã thêm thiết bị vào ${pond.name}`);
-          showBoxMessage('scan-feedback', 'success', `Đã thêm ${d.id} (${deviceTypeLabel(d.type)}) vào ${pond.name}. Bạn có thể tiếp tục thêm thiết bị khác.`);
-          showToast('success', `Đã thêm ${d.id} vào ${pond.name}`);
+          updateScannerPondOptions(targetPondId);
+          appendLog('SYSTEM', d.id, `Đã thêm thiết bị vào ${targetPondName} (${targetPondId})`);
+          showBoxMessage('scan-feedback', 'success', `Đã thêm ${d.id} (${deviceTypeLabel(d.type)}) vào ${targetPondName} (${targetPondId}). Bạn có thể tiếp tục thêm thiết bị khác.`);
+          showToast('success', `Đã thêm ${d.id} vào ${targetPondName}`);
           renderScanResults();
           renderAll();
         } catch (err) {
@@ -1584,10 +1599,16 @@
     document.getElementById('scan-target-pond').addEventListener('change', renderScanResults);
 
     document.getElementById('btn-add-manual').addEventListener('click', () => {
-      if (!getSelectedPond()) {
+      const pond = getSelectedPond();
+      if (!pond) {
         showToast('warning', 'Hãy tạo một ao nuôi trước khi thêm thiết bị.');
         openPondModal(null);
         return;
+      }
+      state.manualDevicePondId = pond.id;
+      const subtitle = document.getElementById('manual-dev-subtitle');
+      if (subtitle) {
+        subtitle.textContent = `Gán thiết bị AquaCare vào ao ${pond.name} (${pond.id}) theo địa chỉ IP và cổng TCP.`;
       }
       showBoxMessage('manual-dev-error', 'error', '');
       document.getElementById('manual-device-modal').showModal();
@@ -1708,9 +1729,10 @@
     document.getElementById('manual-device-form').addEventListener('submit', async (e) => {
       e.preventDefault();
       showBoxMessage('manual-dev-error', 'error', '');
-      const pond = getSelectedPond();
-      if (!pond) {
-        showBoxMessage('manual-dev-error', 'error', 'Hãy tạo một ao nuôi trước.');
+      const targetPondId = state.manualDevicePondId || state.selectedPondId;
+      const pond = state.ponds.find((p) => p.id === targetPondId);
+      if (!targetPondId || !pond) {
+        showBoxMessage('manual-dev-error', 'error', 'Không xác định được ao nuôi đích hợp lệ. Vui lòng chọn lại ao.');
         return;
       }
       const payload = {
@@ -1725,10 +1747,13 @@
         return;
       }
       try {
-        await api('POST', `/api/ponds/${encodeURIComponent(pond.id)}/devices`, payload);
+        const res = await api('POST', `/api/ponds/${encodeURIComponent(targetPondId)}/devices`, payload);
+        const savedPondName = res.pond?.name || pond.name;
+        const savedPondId = res.pond?.id || targetPondId;
         await loadPonds();
-        appendLog('SYSTEM', payload.id, `Đã thêm thủ công thiết bị vào ${pond.name}`);
-        showToast('success', `Đã thêm ${payload.id} vào ${pond.name}`);
+        appendLog('SYSTEM', payload.id, `Đã thêm thủ công thiết bị vào ${savedPondName} (${savedPondId})`);
+        showToast('success', `Đã thêm ${payload.id} vào ${savedPondName}`);
+        state.manualDevicePondId = null;
         document.getElementById('manual-device-modal').close();
         e.target.reset();
         document.getElementById('manual-dev-ip').value = '127.0.0.1';

@@ -524,7 +524,15 @@ function createBridgeApp({ pondStorePath } = {}) {
 
     const pondDevAddMatch = pathname.match(/^\/api\/ponds\/([^/]+)\/devices$/);
     if (method === 'POST' && pondDevAddMatch) {
-      const pondId = decodeURIComponent(pondDevAddMatch[1]);
+      let pondId;
+      try {
+        pondId = decodeURIComponent(pondDevAddMatch[1]).trim();
+      } catch (_) {
+        return sendJson(res, 400, { ok: false, error: 'Invalid pond ID encoding' });
+      }
+      if (!pondId) {
+        return sendJson(res, 400, { ok: false, error: 'pondId is required' });
+      }
       const body = await readJsonBody(req);
       const result = pondStore.assignDevice(pondId, body);
       return sendJson(res, 200, { ok: true, pond: result.pond, updated: result.updated });

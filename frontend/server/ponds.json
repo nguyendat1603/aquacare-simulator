@@ -13,14 +13,35 @@
       "target_ph_max": 8,
       "devices": [
         {
-          "id": "PHB-POND-01",
+          "id": "SEN-POND-01",
           "type": "ENV_SENSOR",
-          "name": "Bơm nước",
+          "name": "Cam bien Ao 1",
           "ip_address": "127.0.0.1",
           "tcp_port": 9001,
-          "last_known_on": false
+          "last_known_on": true
+        },
+        {
+          "id": "SEN-POND-02",
+          "type": "ENV_SENSOR",
+          "name": "Cam bien Ao 2",
+          "ip_address": "127.0.0.1",
+          "tcp_port": 9011,
+          "last_known_on": true
         }
       ]
+    },
+    {
+      "id": "POND-3C7F",
+      "name": "Ao nuôi tôm",
+      "species": "Tôm Alaska",
+      "location": "Hà nội",
+      "area_m2": 360,
+      "depth_m": 2,
+      "target_salinity": 10,
+      "target_oxygen": 8,
+      "target_ph_min": 9,
+      "target_ph_max": 10,
+      "devices": []
     }
   ]
 }
