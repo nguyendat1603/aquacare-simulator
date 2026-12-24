@@ -516,6 +516,9 @@ int device_set_power(struct aquacare_device *device, bool is_on)
         return -1;
     }
     device->is_on = is_on;
+    if (!is_on && device->type == DEVICE_TYPE_PH_BALANCER) {
+        device->params.ph_balancer.lime_dosed_for_low_ph = false;
+    }
     return 0;
 }
 
@@ -633,6 +636,44 @@ int device_set_ph_balancer_params(struct aquacare_device *device,
     device->params.ph_balancer.ph_min = ph_min;
     device->params.ph_balancer.current_ph = current_ph;
     return 0;
+}
+
+int device_ph_balancer_evaluate_auto_lime(struct aquacare_device *device)
+{
+    struct ph_balancer_params *ph;
+
+    if (device == NULL || device->type != DEVICE_TYPE_PH_BALANCER ||
+        device_validate(device) < 0) {
+        errno = EINVAL;
+        return -1;
+    }
+
+    ph = &device->params.ph_balancer;
+    if (!device->is_on) {
+        ph->lime_dosed_for_low_ph = false;
+        return 0;
+    }
+    if (!ph->has_synced_ph ||
+        !is_finite_open_low_range(ph->current_ph, 0.0, 14.0)) {
+        return 0;
+    }
+    if (ph->current_ph >= ph->ph_min) {
+        ph->lime_dosed_for_low_ph = false;
+        return 0;
+    }
+    if (ph->lime_dosed_for_low_ph) {
+        return 0;
+    }
+    if (ph->dosing_count == UINT64_MAX) {
+        errno = EOVERFLOW;
+        return -1;
+    }
+
+    ++ph->dosing_count;
+    ph->last_dosed_kg = ph->lime_kg;
+    ph->last_dosed_ph = ph->current_ph;
+    ph->lime_dosed_for_low_ph = true;
+    return 1;
 }
 
 int device_set_auto_feeder_params(struct aquacare_device *device,
@@ -817,7 +858,15 @@ int device_validate(const struct aquacare_device *device)
             !is_finite_open_low_range(device->params.ph_balancer.ph_min,
                                       0.0, 14.0) ||
             !is_finite_closed_range(device->params.ph_balancer.current_ph,
-                                    0.0, 14.0)) {
+                                    0.0, 14.0) ||
+            (device->params.ph_balancer.dosing_count == 0U &&
+             (device->params.ph_balancer.last_dosed_kg != 0.0 ||
+              device->params.ph_balancer.last_dosed_ph != 0.0)) ||
+            (device->params.ph_balancer.dosing_count > 0U &&
+             (!is_finite_open_low_range(
+                  device->params.ph_balancer.last_dosed_kg, 0.0, 1000.0) ||
+              !is_finite_open_low_range(
+                  device->params.ph_balancer.last_dosed_ph, 0.0, 14.0)))) {
             errno = EINVAL;
             return -1;
         }

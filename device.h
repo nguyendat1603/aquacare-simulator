@@ -55,6 +55,11 @@ struct ph_balancer_params {
     double lime_kg;
     double ph_min;
     double current_ph;
+    bool has_synced_ph;
+    bool lime_dosed_for_low_ph;
+    uint64_t dosing_count;
+    double last_dosed_kg;
+    double last_dosed_ph;
 };
 
 struct auto_feeder_params {
@@ -129,6 +134,7 @@ int device_set_ph_balancer_params(struct aquacare_device *device,
                                   double lime_kg,
                                   double ph_min,
                                   double current_ph);
+int device_ph_balancer_evaluate_auto_lime(struct aquacare_device *device);
 int device_set_auto_feeder_params(struct aquacare_device *device,
                                   double feed_kg,
                                   const struct device_time_point *times,
