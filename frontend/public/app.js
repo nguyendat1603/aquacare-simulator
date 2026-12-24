@@ -321,8 +321,12 @@
       const qs = expectedIdentityQuery(dev);
       const res = await api('GET', `/api/devices/${encodeURIComponent(key)}/status${qs}`);
       const sess = state.sessions.get(key);
-      if (sess && res.status) {
-        sess.status = res.status;
+      if (sess) {
+        if (res.status) sess.status = res.status;
+        if (res.ph_sync !== undefined) sess.ph_sync = res.ph_sync;
+      }
+      if (dev?.type === 'ENV_SENSOR') {
+        await loadSessions();
       }
       renderTelemetry();
       renderDevicesGrid();
@@ -797,11 +801,59 @@
         </div>
       `;
     } else if (dev.type === 'PH_BALANCER') {
-      footerBtnLabel = 'Cấu Hình pH';
+      footerBtnLabel = 'Cấu Hình Vôi';
+      const pond = getSelectedPond();
+      const phSync = sess?.ph_sync || null;
       const wca = params.lime_kg;
-      const phMin = params.ph_min;
-      const curPh = params.current_ph;
-      const belowMin = curPh !== undefined && phMin !== undefined && curPh < phMin;
+      const phMin = phSync?.pond_ph_min !== undefined && phSync?.pond_ph_min !== null
+        ? Number(phSync.pond_ph_min)
+        : (pond?.target_ph_min !== undefined ? Number(pond.target_ph_min) : params.ph_min);
+
+      const primarySensor = (pond?.devices || []).find((d) => d.type === 'ENV_SENSOR');
+      const sensorSess = primarySensor ? getSession(primarySensor) : null;
+      const sensorConnected = phSync ? Boolean(phSync.sensor_connected) : isDeviceConnected(sensorSess, primarySensor);
+      const sensorOn = phSync ? Boolean(phSync.sensor_on) : (sensorConnected && deviceIsOn(primarySensor, sensorSess));
+      const sensorPh = phSync && typeof phSync.sensor_ph === 'number'
+        ? phSync.sensor_ph
+        : (sensorConnected && sensorOn && typeof sensorSess?.status?.params?.ph === 'number'
+            ? sensorSess.status.params.ph
+            : null);
+
+      const opState = phSync?.operational_state || (!isOn ? 'OFF' : (!sensorConnected || !sensorOn || sensorPh === null ? 'NO_SENSOR' : 'WAITING_SYNC'));
+      let opBadgeClass = 'bg-surface-subtle text-on-surface-muted border-outline-variant';
+      let opIcon = 'pause_circle';
+      let opText = 'Thiết bị đang tắt';
+      if (opState === 'OFF') {
+        opBadgeClass = 'bg-surface-subtle text-on-surface-muted border-outline-variant';
+        opIcon = 'power_settings_new';
+        opText = 'Thiết bị đang tắt';
+      } else if (opState === 'NO_SENSOR') {
+        opBadgeClass = 'bg-surface-subtle text-on-surface-muted border-outline-variant';
+        opIcon = 'sensors_off';
+        opText = 'Chưa có dữ liệu cảm biến';
+      } else if (opState === 'WAITING_SYNC') {
+        opBadgeClass = 'bg-primary-container/60 text-on-primary-container border-teal-accent/30';
+        opIcon = 'sync';
+        opText = 'Đang chờ đồng bộ thông số';
+      } else if (opState === 'MONITORING') {
+        opBadgeClass = 'bg-success-container text-on-success-container border-success/30';
+        opIcon = 'verified';
+        opText = 'Đang giám sát — chưa cần phun vôi';
+      } else if (opState === 'DOSING') {
+        opBadgeClass = 'bg-primary-container text-on-primary-container border-teal-accent/40';
+        opIcon = 'science';
+        opText = 'Đang phun vôi';
+      } else if (opState === 'DOSED' && phSync && Number(phSync.dosing_count) > 0 && Number(phSync.last_dosed_kg) > 0) {
+        opBadgeClass = 'bg-success-container text-on-success-container border-success/40';
+        opIcon = 'check_circle';
+        const dosedKg = Number(phSync.last_dosed_kg).toFixed(1);
+        opText = `Đã phun ${dosedKg} kg vôi`;
+      } else {
+        opBadgeClass = 'bg-primary-container/60 text-on-primary-container border-teal-accent/30';
+        opIcon = 'sync';
+        opText = 'Đang chờ đồng bộ thông số';
+      }
+
       bodyHtml = `
         <div class="grid grid-cols-3 gap-3 bg-surface rounded p-3 border border-outline-variant">
           <div class="flex flex-col gap-0.5">
@@ -811,25 +863,22 @@
           <div class="flex flex-col gap-0.5">
             <span class="font-body text-body-sm text-on-surface-muted">Tối thiểu (pHmin)</span>
             <span class="font-mono text-mono-md text-on-surface tabular-nums">${phMin !== undefined ? Number(phMin).toFixed(1) : '--'}</span>
+            <span class="font-body text-label-sm text-on-surface-muted">Đồng bộ từ ngưỡng mục tiêu ao</span>
           </div>
           <div class="flex flex-col gap-0.5">
             <span class="font-body text-body-sm text-on-surface-muted">pH Hiện Tại</span>
-            <span class="font-mono text-mono-md ${belowMin ? 'text-warning' : 'text-success'} tabular-nums">${curPh !== undefined ? Number(curPh).toFixed(2) : '--'}</span>
+            <span class="font-mono text-mono-md text-on-surface tabular-nums">${sensorPh !== null ? Number(sensorPh).toFixed(2) : 'Chờ dữ liệu'}</span>
+            <span class="font-body text-label-sm text-on-surface-muted">Đồng bộ từ cảm biến môi trường</span>
           </div>
         </div>
-        ${belowMin ? `<div class="px-3 py-1.5 rounded bg-warning-container text-on-warning-container border border-warning/30 font-label text-label-sm">Cảnh báo: pH hiện tại thấp hơn pHmin — cần phun ${Number(wca).toFixed(1)} kg vôi bột!</div>` : ''}
+        <div class="flex items-center gap-2 px-3 py-2 rounded border ${opBadgeClass}">
+          <span class="material-symbols-outlined text-body-md shrink-0" aria-hidden="true">${opIcon}</span>
+          <span class="font-label text-label-sm">${esc(opText)}</span>
+        </div>
         <div data-drawer="${esc(key)}" ${drawerOpen ? '' : 'hidden'} class="bg-surface-subtle rounded p-3 border border-outline flex flex-wrap items-end gap-3">
           <label class="flex flex-col gap-1">
             <span class="font-label text-label-sm text-on-surface">Vôi Wca (kg)</span>
-            <input data-field="ph-wca" type="number" step="0.5" min="0.1" max="1000" value="${Number(wca) || 2.5}" class="w-24 rounded border-outline bg-surface-card font-mono text-mono-sm px-2.5 py-1.5">
-          </label>
-          <label class="flex flex-col gap-1">
-            <span class="font-label text-label-sm text-on-surface">pHmin</span>
-            <input data-field="ph-min" type="number" step="0.1" min="0.1" max="14" value="${Number(phMin) || 7.0}" class="w-24 rounded border-outline bg-surface-card font-mono text-mono-sm px-2.5 py-1.5">
-          </label>
-          <label class="flex flex-col gap-1">
-            <span class="font-label text-label-sm text-on-surface">pH hiện tại (tùy chọn)</span>
-            <input data-field="ph-cur" type="number" step="0.1" min="0" max="14" value="${curPh !== undefined ? Number(curPh) : ''}" placeholder="Giữ nguyên" class="w-28 rounded border-outline bg-surface-card font-mono text-mono-sm px-2.5 py-1.5">
+            <input data-field="ph-wca" type="number" step="0.5" min="0.1" max="1000" value="${Number(wca) || 2.5}" class="w-28 rounded border-outline bg-surface-card font-mono text-mono-sm px-2.5 py-1.5">
           </label>
           <button type="button" data-action="save-ph" data-key="${esc(key)}" class="px-3 py-1.5 rounded bg-primary text-on-primary hover:bg-on-primary-container font-label text-label-md cursor-pointer">Áp Dụng</button>
         </div>
@@ -1005,6 +1054,7 @@
             ...expectedIdentityFields(d),
           });
           if (res.status) sess.status = res.status;
+          if (res.ph_sync !== undefined) sess.ph_sync = res.ph_sync;
           d.last_known_on = nextPower === 'ON';
           appendLog('CONTROL', d.id, `Đã chuyển trạng thái nguồn sang ${nextPower === 'ON' ? 'BẬT' : 'TẮT'}`);
           showToast('success', `${d.id}: Đã ${nextPower === 'ON' ? 'BẬT' : 'TẮT'}`);
@@ -1162,7 +1212,7 @@
       });
     });
 
-    // pH Balancer config
+    // pH Balancer config (only Wca editable; pHmin & current_ph synced from pond & ENV_SENSOR)
     grid.querySelectorAll('[data-action="save-ph"]').forEach((btn) => {
       btn.addEventListener('click', async () => {
         const card = btn.closest('article');
@@ -1174,27 +1224,18 @@
           return openAuthModal(d);
         }
         const lime_kg = Number(card.querySelector('[data-field="ph-wca"]').value);
-        const ph_min = Number(card.querySelector('[data-field="ph-min"]').value);
-        const curRaw = card.querySelector('[data-field="ph-cur"]').value.trim();
-        if (!Number.isFinite(lime_kg) || lime_kg <= 0 || lime_kg > 1000 || !Number.isFinite(ph_min) || ph_min <= 0 || ph_min > 14) {
-          showToast('error', 'Thông số pH không hợp lệ: Wca trong (0, 1000], pHmin trong (0, 14].');
+        if (!Number.isFinite(lime_kg) || lime_kg <= 0 || lime_kg > 1000) {
+          showToast('error', 'Lượng vôi Wca không hợp lệ: phải nằm trong khoảng (0, 1000] kg.');
           return;
         }
-        const payload = { lime_kg, ph_min, ...expectedIdentityFields(d) };
-        if (curRaw !== '') {
-          const curPh = Number(curRaw);
-          if (!Number.isFinite(curPh) || curPh < 0 || curPh > 14) {
-            showToast('error', 'pH hiện tại phải trong [0, 14].');
-            return;
-          }
-          payload.current_ph = curPh;
-        }
+        const payload = { lime_kg, ...expectedIdentityFields(d) };
         try {
           const res = await api('POST', `/api/devices/${encodeURIComponent(sess.key)}/ph`, payload);
           if (res.status) sess.status = res.status;
+          if (res.ph_sync !== undefined) sess.ph_sync = res.ph_sync;
           state.openDrawers.delete(key);
-          appendLog('CONTROL', d.id, `Đã cập nhật pH: Wca=${lime_kg} kg, pHmin=${ph_min}` + (payload.current_ph !== undefined ? `, pH=${payload.current_ph}` : ''));
-          showToast('success', `${d.id}: Đã lưu Wca=${lime_kg} kg, pHmin=${ph_min}`);
+          appendLog('CONTROL', d.id, `Đã cập nhật lượng vôi Wca=${lime_kg} kg`);
+          showToast('success', `${d.id}: Đã lưu lượng vôi Wca=${lime_kg} kg`);
           renderDevicesGrid();
           renderSidebar();
         } catch (err) {
@@ -1800,6 +1841,7 @@
           showToast('success', `Đã tạo ao mới: ${payload.name}`);
         }
         await loadPonds();
+        await loadSessions();
         document.getElementById('pond-modal').close();
         renderAll();
       } catch (err) {
@@ -1816,6 +1858,7 @@
         showToast('info', `Đã xóa ao ${state.editingPondId}`);
         state.editingPondId = null;
         await loadPonds();
+        await loadSessions();
         document.getElementById('pond-modal').close();
         renderAll();
       } catch (err) {
