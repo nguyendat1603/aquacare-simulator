@@ -416,6 +416,145 @@ static int test_auto_feeder_schedule_updates_and_trigger_once(void)
     return 0;
 }
 
+static int test_ph_balancer_auto_lime_and_edge_cases(void)
+{
+    struct aquacare_device phb;
+    struct aquacare_device pump;
+    struct aquacare_device feeder;
+    struct aquacare_device invalid_dev;
+    char summary[1024];
+    FILE *sink;
+
+    if (device_init_default(&phb, DEVICE_TYPE_PH_BALANCER, "PHB-LIME-01",
+                            NULL, 9004U) < 0 ||
+        device_init_default(&pump, DEVICE_TYPE_WATER_PUMP, "PMP-LIME-01",
+                            NULL, 9002U) < 0 ||
+        device_init_default(&feeder, DEVICE_TYPE_AUTO_FEEDER, "FDR-LIME-01",
+                            NULL, 9005U) < 0) {
+        return -1;
+    }
+
+    /* Invalid / wrong-type auto-lime evaluation */
+    if (device_ph_balancer_evaluate_auto_lime(NULL) != -1 ||
+        device_ph_balancer_evaluate_auto_lime(&pump) != -1) {
+        fprintf(stderr, "Auto-lime accepted NULL or non-PH_BALANCER\n");
+        return -1;
+    }
+
+    /* Low pH while OFF or unsynced must NOT dose */
+    if (device_set_ph_balancer_params(&phb, 2.5, 8.0, 7.5) < 0) {
+        return -1;
+    }
+    phb.params.ph_balancer.has_synced_ph = true;
+    if (device_ph_balancer_evaluate_auto_lime(&phb) != 0 ||
+        phb.params.ph_balancer.dosing_count != 0U) {
+        fprintf(stderr, "PH_BALANCER dosed while OFF\n");
+        return -1;
+    }
+
+    if (device_set_power(&phb, true) < 0) {
+        return -1;
+    }
+    phb.params.ph_balancer.has_synced_ph = false;
+    if (device_ph_balancer_evaluate_auto_lime(&phb) != 0 ||
+        phb.params.ph_balancer.dosing_count != 0U) {
+        fprintf(stderr, "PH_BALANCER dosed without synced sensor pH\n");
+        return -1;
+    }
+
+    /* Valid synced low pH while ON -> doses once without mutating current_ph */
+    phb.params.ph_balancer.has_synced_ph = true;
+    if (device_ph_balancer_evaluate_auto_lime(&phb) != 1 ||
+        phb.params.ph_balancer.dosing_count != 1U ||
+        !doubles_close(phb.params.ph_balancer.last_dosed_kg, 2.5) ||
+        !doubles_close(phb.params.ph_balancer.last_dosed_ph, 7.5) ||
+        !doubles_close(phb.params.ph_balancer.current_ph, 7.5) ||
+        !phb.params.ph_balancer.lime_dosed_for_low_ph ||
+        device_validate(&phb) < 0) {
+        fprintf(stderr, "PH_BALANCER auto-lime dosing failed\n");
+        return -1;
+    }
+
+    /* Anti-spam: repeated evaluation on same low pH must NOT re-dose */
+    if (device_ph_balancer_evaluate_auto_lime(&phb) != 0 ||
+        phb.params.ph_balancer.dosing_count != 1U) {
+        fprintf(stderr, "PH_BALANCER anti-spam failed\n");
+        return -1;
+    }
+
+    /* Recovery to >= ph_min resets guard; subsequent drop doses again */
+    if (device_set_ph_balancer_params(&phb, 2.5, 8.0, 8.0) < 0 ||
+        device_ph_balancer_evaluate_auto_lime(&phb) != 0 ||
+        phb.params.ph_balancer.lime_dosed_for_low_ph ||
+        device_set_ph_balancer_params(&phb, 3.0, 8.0, 7.4) < 0 ||
+        device_ph_balancer_evaluate_auto_lime(&phb) != 1 ||
+        phb.params.ph_balancer.dosing_count != 2U ||
+        !doubles_close(phb.params.ph_balancer.last_dosed_kg, 3.0) ||
+        !doubles_close(phb.params.ph_balancer.last_dosed_ph, 7.4)) {
+        fprintf(stderr, "PH_BALANCER recovery & re-arm failed\n");
+        return -1;
+    }
+
+    /* Power cycle OFF -> ON re-arms dosing for persistent low pH */
+    if (device_set_power(&phb, false) < 0 ||
+        phb.params.ph_balancer.lime_dosed_for_low_ph ||
+        device_set_power(&phb, true) < 0 ||
+        device_ph_balancer_evaluate_auto_lime(&phb) != 1 ||
+        phb.params.ph_balancer.dosing_count != 3U) {
+        fprintf(stderr, "PH_BALANCER OFF->ON re-arm failed\n");
+        return -1;
+    }
+
+    /* Overflow protection */
+    phb.params.ph_balancer.dosing_count = UINT64_MAX;
+    phb.params.ph_balancer.lime_dosed_for_low_ph = false;
+    if (device_ph_balancer_evaluate_auto_lime(&phb) != -1 ||
+        errno != EOVERFLOW) {
+        fprintf(stderr, "PH_BALANCER dosing overflow not rejected\n");
+        return -1;
+    }
+
+    /* Unknown type helpers, NULL validators, device_print_info & validate negatives */
+    if (strcmp(device_type_to_string(DEVICE_TYPE_UNKNOWN), "UNKNOWN") != 0 ||
+        strcmp(device_type_display_name(DEVICE_TYPE_UNKNOWN), "Unknown Device") != 0 ||
+        device_type_id_prefix(DEVICE_TYPE_UNKNOWN) != NULL ||
+        device_id_is_valid(NULL) ||
+        device_password_is_valid(NULL) ||
+        device_name_is_valid(NULL) ||
+        device_format_summary(NULL, summary, sizeof(summary)) == 0) {
+        fprintf(stderr, "Unknown type / NULL validator checks failed\n");
+        return -1;
+    }
+
+    memset(&invalid_dev, 0, sizeof(invalid_dev));
+    if (device_validate(NULL) == 0 ||
+        device_validate(&invalid_dev) == 0 ||
+        device_format_summary(&invalid_dev, summary, sizeof(summary)) == 0) {
+        fprintf(stderr, "Invalid device validation failed\n");
+        return -1;
+    }
+
+    sink = tmpfile();
+    if (sink != NULL) {
+        device_print_info(&pump, sink);
+        device_print_info(&invalid_dev, sink);
+        fclose(sink);
+    }
+
+    /* Auto-feeder negative & overflow checks */
+    feeder.params.auto_feeder.manual_feed_count = UINT64_MAX;
+    if (device_auto_feeder_feed_now(NULL, 1.0) == 0 ||
+        device_auto_feeder_feed_now(&pump, 1.0) == 0 ||
+        device_auto_feeder_feed_now(&feeder, 0.0) == 0 ||
+        device_auto_feeder_feed_now(&feeder, 1.0) == 0 ||
+        errno != EOVERFLOW) {
+        fprintf(stderr, "Auto feeder feed_now edge checks failed\n");
+        return -1;
+    }
+
+    return 0;
+}
+
 int main(void)
 {
     if (test_default_initialization() < 0 ||
@@ -423,7 +562,8 @@ int main(void)
         test_custom_init_and_negatives() < 0 ||
         test_time_parsing_and_setters() < 0 ||
         test_auto_feeder_schedule_updates_and_trigger_once() < 0 ||
-        test_summary_and_type_parsing() < 0) {
+        test_summary_and_type_parsing() < 0 ||
+        test_ph_balancer_auto_lime_and_edge_cases() < 0) {
         return EXIT_FAILURE;
     }
 

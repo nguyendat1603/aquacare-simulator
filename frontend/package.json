@@ -5,7 +5,10 @@
   "private": true,
   "main": "server/server.js",
   "scripts": {
-    "start": "node server/server.js"
+    "start": "node server/server.js",
+    "test": "node --test test/protocol.test.js test/ponds.test.js test/server.test.js",
+    "test:coverage": "node --test --experimental-test-coverage test/protocol.test.js test/ponds.test.js test/server.test.js",
+    "test:load": "node test/load_test.js"
   },
   "engines": {
     "node": ">=18.0.0"

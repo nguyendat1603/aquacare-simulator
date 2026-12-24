@@ -137,6 +137,36 @@ static int test_ring_buffer_wrap_and_validation(void)
         goto cleanup;
     }
 
+    /* AUTO_LIME category, NULL/invalid edge cases, and entry-buffer overflow */
+    {
+        char header_only_buf[24];
+        struct device_logger uninit;
+
+        memset(&uninit, 0, sizeof(uninit));
+        if (device_log_write(&logger, "AUTO_LIME",
+                             "PHB-01 | AUTO_LIME | pH=7.50 | pHmin=8.00 | Wca=2.50kg | SUCCESS") < 0 ||
+            device_log_format_recent(&logger, 1U, out_buf, sizeof(out_buf),
+                                     &out_len) < 0 ||
+            strstr(out_buf, "[AUTO_LIME]") == NULL ||
+            device_log_format_recent(&logger, 2U, header_only_buf,
+                                     sizeof(header_only_buf), &out_len) == 0 ||
+            errno != ENOSPC ||
+            device_log_format_recent(NULL, 1U, out_buf, sizeof(out_buf), &out_len) == 0 ||
+            device_log_format_recent(&logger, 1U, NULL, sizeof(out_buf), &out_len) == 0 ||
+            device_log_write(NULL, "EVENT", "x") == 0 ||
+            device_log_write(&uninit, "EVENT", "x") == 0 ||
+            device_log_write(&logger, NULL, "x") == 0 ||
+            device_log_write(&logger, "CATEGORY_NAME_OVER_24_CHARS_LONG", "x") == 0 ||
+            device_log_write(&logger, "EVENT", NULL) == 0 ||
+            device_log_open(&uninit, "SEN-02", "/tmp/bad\x01path.log") == 0 ||
+            device_log_open(&uninit, "SEN-02", "/nonexistent_dir_xyz/a.log") == 0) {
+            fprintf(stderr, "Device log edge-case validation failed\n");
+            device_log_close(&logger);
+            goto cleanup;
+        }
+        device_log_close(NULL);
+    }
+
     device_log_close(&logger);
     result = 0;
 

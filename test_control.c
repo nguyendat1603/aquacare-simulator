@@ -978,6 +978,93 @@ static int test_status_and_logs_commands(void)
     return 0;
 }
 
+static int test_ph_extended_status_and_edge_cases(void)
+{
+    struct aquacare_device phb;
+    struct aquacare_device decoded;
+    struct auth_session session = { 0 };
+    char app_id[AUTH_APPLICATION_ID_LENGTH + 1];
+    char req_buf[CONTROL_REQUEST_MAX_LEN + 1];
+    char reply[CONTROL_RESPONSE_MAX_LEN];
+    size_t req_len = 0;
+    size_t reply_len = 0;
+    int n;
+
+    if (device_init_default(&phb, DEVICE_TYPE_PH_BALANCER, "PHB-EXT-01",
+                            "phExtPw1", 9004U) < 0 ||
+        auth_application_id_generate(app_id) < 0 ||
+        auth_session_authenticate(&session, app_id, "phExtPw1",
+                                  phb.password) != 1) {
+        return -1;
+    }
+
+    /* 6-token SET_PH sets has_synced_ph=true; 5-token SET_PH preserves it */
+    n = snprintf(req_buf, sizeof(req_buf), "SET_PH %s %s 2.5 8.0 7.5",
+                 app_id, session.token);
+    if (n <= 0 ||
+        control_handle_message(&phb, &session, req_buf, (size_t)n,
+                               reply, sizeof(reply), &reply_len) != 1 ||
+        !phb.params.ph_balancer.has_synced_ph ||
+        device_set_power(&phb, true) < 0 ||
+        device_ph_balancer_evaluate_auto_lime(&phb) != 1) {
+        fprintf(stderr, "PH_BALANCER SET_PH + auto-lime setup failed\n");
+        return -1;
+    }
+
+    /* Extended 16-field GET_STATUS round-trip */
+    if (control_build_get_status_request(app_id, session.token,
+                                         req_buf, sizeof(req_buf), &req_len) < 0 ||
+        control_handle_message(&phb, &session, req_buf, req_len,
+                               reply, sizeof(reply), &reply_len) != 1 ||
+        control_parse_status_response(reply, reply_len, &decoded) < 0 ||
+        !decoded.params.ph_balancer.has_synced_ph ||
+        !decoded.params.ph_balancer.lime_dosed_for_low_ph ||
+        decoded.params.ph_balancer.dosing_count != 1U ||
+        !doubles_close(decoded.params.ph_balancer.last_dosed_kg, 2.5) ||
+        !doubles_close(decoded.params.ph_balancer.last_dosed_ph, 7.5)) {
+        fprintf(stderr, "Extended 16-field PH_BALANCER GET_STATUS failed\n");
+        return -1;
+    }
+
+    /* Legacy 11-field PH_BALANCER status remains backwards-compatible */
+    {
+        static const char legacy[] =
+            "OK|STATUS|PH_BALANCER|PHB-OLD-01|ON|9004|9100|pH Balancer|"
+            "lime_wca=2.5|ph_min=7.5|current_ph=7.2";
+        static const char bad_flag[] =
+            "OK|STATUS|PH_BALANCER|PHB-OLD-01|ON|9004|9100|pH Balancer|"
+            "lime_wca=2.5|ph_min=7.5|current_ph=7.2|has_synced_ph=2|"
+            "dosed_low_ph=0|dosing_count=0|last_dosed_kg=0|last_dosed_ph=0";
+
+        if (control_parse_status_response(legacy, sizeof(legacy) - 1U,
+                                          &decoded) < 0 ||
+            !doubles_close(decoded.params.ph_balancer.lime_kg, 2.5) ||
+            control_parse_status_response(bad_flag, sizeof(bad_flag) - 1U,
+                                          &decoded) == 0) {
+            fprintf(stderr, "Legacy/malformed PH_BALANCER status check failed\n");
+            return -1;
+        }
+    }
+
+    /* GET_LOGS via control_execute_request returns ERR|LOGS_UNAVAILABLE */
+    if (control_build_get_logs_request(app_id, session.token, 5U,
+                                       req_buf, sizeof(req_buf), &req_len) < 0 ||
+        control_handle_message(&phb, &session, req_buf, req_len,
+                               reply, sizeof(reply), &reply_len) != 0 ||
+        strcmp(reply, "ERR|LOGS_UNAVAILABLE") != 0 ||
+        control_handle_message(&phb, &session, "PING", 4U,
+                               reply, sizeof(reply), &reply_len) != 0 ||
+        strcmp(reply, "ERR|UNSUPPORTED_COMMAND") != 0 ||
+        control_handle_message(NULL, &session, req_buf, req_len,
+                               reply, sizeof(reply), &reply_len) != -1) {
+        fprintf(stderr, "Control edge/error path check failed\n");
+        return -1;
+    }
+
+    auth_session_revoke(&session);
+    return 0;
+}
+
 int main(void)
 {
     if (test_device_power_and_password_helpers() < 0 ||
@@ -987,7 +1074,8 @@ int main(void)
         test_parameter_setup_commands() < 0 ||
         test_auto_feeder_setup_commands() < 0 ||
         test_direct_device_controls() < 0 ||
-        test_status_and_logs_commands() < 0) {
+        test_status_and_logs_commands() < 0 ||
+        test_ph_extended_status_and_edge_cases() < 0) {
         return EXIT_FAILURE;
     }
 

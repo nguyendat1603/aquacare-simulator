@@ -330,6 +330,46 @@ oversized_cleanup:
         result = 0;
     }
     close(sockets[1]);
+
+    /* Invalid argument checks and error paths */
+    if (tcp_send_message(-1, NULL, 10U) != -1 || errno != EINVAL ||
+        tcp_send_message(-1, "hi", 2U) != -1 ||
+        tcp_receive_message(-1, NULL, &received_length) != -1 ||
+        errno != EINVAL ||
+        tcp_receive_message(-1, &received, NULL) != -1 ||
+        errno != EINVAL ||
+        tcp_receive_message(-1, &received, &received_length) != -1) {
+        fprintf(stderr, "Invalid argument/fd checks failed\n");
+        return -1;
+    }
+
+    /* Truncated payload after valid header */
+    if (socketpair(AF_UNIX, SOCK_STREAM, 0, sockets) < 0) {
+        perror("socketpair");
+        return -1;
+    }
+    {
+        uint32_t header = htonl(10U);
+        const char partial_payload[4] = "abcd";
+
+        if (send_raw_all(sockets[0], &header, sizeof(header)) < 0 ||
+            send_raw_all(sockets[0], partial_payload,
+                         sizeof(partial_payload)) < 0) {
+            close(sockets[0]);
+            close(sockets[1]);
+            return -1;
+        }
+        shutdown(sockets[0], SHUT_WR);
+        if (tcp_receive_message(sockets[1], &received, &received_length) != -1 ||
+            errno != ECONNRESET) {
+            fprintf(stderr, "Truncated payload did not report ECONNRESET\n");
+            close(sockets[0]);
+            close(sockets[1]);
+            return -1;
+        }
+        close(sockets[0]);
+        close(sockets[1]);
+    }
     return result;
 }
 
@@ -421,6 +461,37 @@ static int test_incremental_parser(void)
         message_length != 0) {
         fprintf(stderr, "incremental parser did not decode empty message\n");
         goto cleanup;
+    }
+
+    /* Encode & parser negative cases */
+    {
+        void *bad_frame = NULL;
+        size_t bad_len = 0;
+        uint32_t oversized_hdr = htonl(TCP_STREAM_MAX_MESSAGE_SIZE + 1U);
+
+        if (tcp_encode_message(NULL, 5U, &bad_frame, &bad_len) != -1 ||
+            errno != EINVAL ||
+            tcp_encode_message("x", 1U, NULL, &bad_len) != -1 ||
+            errno != EINVAL ||
+            tcp_encode_message("x", 1U, &bad_frame, NULL) != -1 ||
+            errno != EINVAL ||
+            tcp_encode_message("x", TCP_STREAM_MAX_MESSAGE_SIZE + 1U,
+                               &bad_frame, &bad_len) != -1 ||
+            errno != EMSGSIZE ||
+            tcp_message_parser_feed(NULL, "x", 1U, &consumed, &message,
+                                    &message_length) != -1 ||
+            errno != EINVAL ||
+            tcp_message_parser_feed(&second_parser, NULL, 1U, &consumed,
+                                    &message, &message_length) != -1 ||
+            errno != EINVAL ||
+            tcp_message_parser_feed(&second_parser, &oversized_hdr,
+                                    sizeof(oversized_hdr), &consumed,
+                                    &message, &message_length) != -1 ||
+            errno != EMSGSIZE) {
+            fprintf(stderr, "Negative encode/parser checks failed\n");
+            goto cleanup;
+        }
+        tcp_message_parser_destroy(NULL);
     }
     result = 0;
 

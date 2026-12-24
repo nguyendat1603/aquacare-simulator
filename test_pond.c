@@ -213,10 +213,122 @@ cleanup:
     return result;
 }
 
+static int test_pond_edge_cases_and_errors(void)
+{
+    struct pond_registry reg;
+    struct pond_registry loaded;
+    struct discovered_device dev;
+    char tiny[8];
+    char summary[2048];
+    char bad_path[128];
+    FILE *fp;
+    FILE *sink;
+    int result = -1;
+
+    snprintf(bad_path, sizeof(bad_path), "/tmp/aquacare_edge_ponds_%ld.db",
+             (long)getpid());
+    (void)unlink(bad_path);
+
+    if (pond_id_is_valid(NULL) || pond_id_is_valid("") ||
+        pond_text_is_valid(NULL, 10U) || pond_text_is_valid("ok", 1U) ||
+        pond_text_is_valid("", 10U) || pond_text_is_valid("a\x01""b", 10U) ||
+        pond_generate_id(NULL, 10U) == 0 ||
+        pond_generate_id(tiny, sizeof(tiny)) == 0 ||
+        pond_registry_init(NULL) == 0 ||
+        pond_validate(NULL) == 0 ||
+        pond_registry_find(NULL, "PND-1") != NULL ||
+        pond_registry_find_const(NULL, "PND-1") != NULL ||
+        pond_find_device_in_registry(NULL, "SEN-1", NULL) != NULL) {
+        fprintf(stderr, "Pond NULL/validator edge checks failed\n");
+        return -1;
+    }
+
+    if (pond_registry_init(&reg) < 0) {
+        return -1;
+    }
+
+    sink = tmpfile();
+    if (sink != NULL) {
+        pond_registry_print_table(NULL, sink);
+        pond_registry_print_table(&reg, sink);
+    }
+
+    if (pond_registry_add(&reg, "PND-E1", "Ao E1", "Tom", "Khu E",
+                          500.0, 1.5, NULL) < 0 ||
+        pond_format_summary(&reg.ponds[0], summary, sizeof(summary)) < 0 ||
+        strstr(summary, "(none)") == NULL ||
+        pond_format_summary(&reg.ponds[0], tiny, sizeof(tiny)) == 0 ||
+        pond_format_summary(NULL, summary, sizeof(summary)) == 0) {
+        fprintf(stderr, "Pond empty summary / ENOSPC check failed\n");
+        if (sink != NULL) {
+            fclose(sink);
+        }
+        return -1;
+    }
+    if (sink != NULL) {
+        pond_registry_print_table(&reg, sink);
+        fclose(sink);
+    }
+
+    /* Missing pond / invalid device / empty name auto-fill */
+    make_discovered(&dev, DEVICE_TYPE_PH_BALANCER, "PHB-E1", "",
+                    "127.0.0.1", 9004U, true);
+    if (pond_add_device(&reg, "PND-E1", &dev) != 0 ||
+        strcmp(reg.ponds[0].devices[0].name, "pH Balancer") != 0 ||
+        pond_add_device(&reg, "PND-NOPE", &dev) == 0 || errno != ENOENT ||
+        pond_add_device(NULL, "PND-E1", &dev) == 0 ||
+        pond_remove_device(&reg, "PND-NOPE", "PHB-E1") == 0 || errno != ENOENT ||
+        pond_remove_device(&reg, "PND-E1", "PHB-MISSING") == 0 || errno != ENOENT ||
+        pond_remove_device(&reg, "PND-E1", "BAD ID") == 0 || errno != EINVAL ||
+        pond_registry_update_info(&reg, "PND-NOPE", "A", "B", "C", 10.0, 1.0) == 0 ||
+        pond_registry_set_targets(&reg, "PND-NOPE", 20.0, 6.0, 7.0, 8.0) == 0 ||
+        pond_registry_remove(NULL, "PND-E1") == 0) {
+        fprintf(stderr, "Pond device/update error checks failed\n");
+        return -1;
+    }
+
+    /* Save/load error paths */
+    if (pond_registry_save(NULL, bad_path) == 0 ||
+        pond_registry_save(&reg, "") == 0 ||
+        pond_registry_load(NULL, bad_path) == 0 ||
+        pond_registry_load(&loaded, "") == 0 ||
+        pond_registry_load(&loaded, "/tmp/nonexistent_pond_store_xyz.db") == 0) {
+        fprintf(stderr, "Pond save/load invalid args accepted\n");
+        return -1;
+    }
+
+    /* Empty file and malformed records */
+    static const char *const bad_files[] = {
+        "",
+        "AQUACARE_PONDS|1|0123456789abcdef0123456789abcdef\nUNKNOWN|x\n",
+        "AQUACARE_PONDS|1|0123456789abcdef0123456789abcdef\nPOND|only_two\n",
+        "AQUACARE_PONDS|1|0123456789abcdef0123456789abcdef\nDEV|PND-1|WATER_PUMP|PMP-1|Pump|127.0.0.1|9002|2\n"
+    };
+    for (size_t i = 0; i < sizeof(bad_files) / sizeof(bad_files[0]); ++i) {
+        fp = fopen(bad_path, "w");
+        if (fp == NULL) {
+            goto cleanup;
+        }
+        fputs(bad_files[i], fp);
+        fclose(fp);
+        if (pond_registry_load(&loaded, bad_path) == 0) {
+            fprintf(stderr, "Malformed pond file %zu was accepted\n", i);
+            goto cleanup;
+        }
+    }
+
+    result = 0;
+
+cleanup:
+    (void)unlink(bad_path);
+    return result;
+}
+
 int main(void)
 {
     if (test_pond_crud_and_validation() < 0 ||
-        test_pond_device_assignment_and_persistence() < 0) {
+        test_pond_device_assignment_and_persistence() < 0 ||
+        test_pond_edge_cases_and_errors() < 0) {
         return EXIT_FAILURE;
     }
 

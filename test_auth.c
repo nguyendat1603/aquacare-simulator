@@ -194,11 +194,83 @@ cleanup:
     return result;
 }
 
+static int test_negative_and_boundary_cases(void)
+{
+    struct auth_session session = { 0 };
+    char app_id[AUTH_APPLICATION_ID_LENGTH + 1];
+    char parsed_app[AUTH_APPLICATION_ID_LENGTH + 1];
+    char parsed_pw[DEVICE_PASSWORD_MAX_LEN];
+    char req[AUTH_REQUEST_MAX_LENGTH + 32];
+    char bad_token[AUTH_TOKEN_LENGTH + 1];
+    int n;
+
+    if (auth_application_id_generate(NULL) != -1 ||
+        auth_application_id_generate(app_id) < 0 ||
+        auth_session_authenticate(NULL, app_id, "pw", "pw") != -1 ||
+        auth_session_authenticate(&session, "bad-app", "pw", "pw") != 0 ||
+        auth_session_authenticate(&session, app_id, "", "pw") != 0 ||
+        auth_session_authenticate(&session, app_id, "pw", "") != 0 ||
+        auth_session_validate(NULL, app_id, "0") != 0 ||
+        auth_token_is_valid(NULL) ||
+        auth_token_is_valid("short") ||
+        auth_token_is_valid(
+            "zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz") ||
+        !auth_token_is_valid(
+            "0123456789ABCDEF0123456789abcdef0123456789ABCDEF0123456789abcdef")) {
+        fprintf(stderr, "Auth negative validation failed\n");
+        return -1;
+    }
+
+    if (auth_session_authenticate(&session, app_id, "pw1", "pw1") != 1) {
+        return -1;
+    }
+    memcpy(bad_token, session.token, sizeof(bad_token));
+    bad_token[0] = (bad_token[0] == 'a') ? 'b' : 'a';
+    if (auth_session_validate(&session, app_id, bad_token) != 0) {
+        fprintf(stderr, "Mismatched token of valid length was accepted\n");
+        return -1;
+    }
+    auth_session_revoke(&session);
+    auth_session_revoke(NULL);
+
+    /* auth_parse_request negative cases */
+    if (auth_parse_request(NULL, 10U, parsed_app, parsed_pw) == 0 ||
+        auth_parse_request("AUTH", 4U, parsed_app, parsed_pw) == 0 ||
+        auth_parse_request("NOPE 0123456789abcdef0123456789abcdef pw", 40U,
+                           parsed_app, parsed_pw) == 0 ||
+        auth_parse_request("AUTH 0123456789abcdef0123456789abcdefXpw", 40U,
+                           parsed_app, parsed_pw) == 0 ||
+        auth_parse_request("AUTH gggggggggggggggggggggggggggggggg pw", 40U,
+                           parsed_app, parsed_pw) == 0) {
+        fprintf(stderr, "Malformed AUTH prefix/app_id accepted\n");
+        return -1;
+    }
+    n = snprintf(req, sizeof(req), "AUTH %s bad pw", app_id);
+    if (n <= 0 || auth_parse_request(req, (size_t)n, parsed_app, parsed_pw) == 0) {
+        fprintf(stderr, "AUTH with space in password accepted\n");
+        return -1;
+    }
+    n = snprintf(req, sizeof(req), "AUTH %s bad|pw", app_id);
+    if (n <= 0 || auth_parse_request(req, (size_t)n, parsed_app, parsed_pw) == 0) {
+        fprintf(stderr, "AUTH with pipe in password accepted\n");
+        return -1;
+    }
+    n = snprintf(req, sizeof(req), "AUTH %s pw", app_id);
+    req[5] = '\0';
+    if (n <= 0 || auth_parse_request(req, (size_t)n, parsed_app, parsed_pw) == 0) {
+        fprintf(stderr, "AUTH with embedded NUL accepted\n");
+        return -1;
+    }
+
+    return 0;
+}
+
 int main(void)
 {
     if (test_authentication_and_token_validation() < 0 ||
         test_fragmented_auth_request() < 0 ||
-        test_independent_concurrent_sessions() < 0) {
+        test_independent_concurrent_sessions() < 0 ||
+        test_negative_and_boundary_cases() < 0) {
         return EXIT_FAILURE;
     }
 

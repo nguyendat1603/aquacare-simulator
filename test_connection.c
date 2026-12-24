@@ -227,6 +227,7 @@ static int mock_server_start(struct mock_server *server,
     }
 
     server->port = ntohs(address.sin_port);
+    server->args[0].device.tcp_port = server->port;
     server->expected_connections = expected_connections;
     server->drop_first_connection = drop_first_connection;
     server->delay_info_ms = delay_info_ms;
@@ -418,11 +419,89 @@ static int test_parallel_sessions_and_reconnect(void)
     return mock_server_join(&server);
 }
 
+static int test_identity_type_port_and_validation_edges(void)
+{
+    struct mock_server server;
+    struct discovered_device target;
+    struct discovered_device other_target;
+    struct device_connection connection;
+
+    /* NULL / invalid state & argument checks */
+    device_connection_init(NULL);
+    device_connection_close(NULL);
+    if (strcmp(device_connection_state_name(DEVICE_CONNECTION_DISCONNECTED), "DISCONNECTED") != 0 ||
+        strcmp(device_connection_state_name(DEVICE_CONNECTION_CONNECTING), "CONNECTING") != 0 ||
+        strcmp(device_connection_state_name(DEVICE_CONNECTION_TCP_CONNECTED), "TCP_CONNECTED") != 0 ||
+        strcmp(device_connection_state_name(DEVICE_CONNECTION_AUTHENTICATING), "AUTHENTICATING") != 0 ||
+        strcmp(device_connection_state_name(DEVICE_CONNECTION_CONNECTED), "CONNECTED") != 0 ||
+        strcmp(device_connection_state_name(DEVICE_CONNECTION_FAILED), "FAILED") != 0 ||
+        strcmp(device_connection_state_name((enum device_connection_state)99), "UNKNOWN") != 0 ||
+        device_connection_check_peer(NULL) != -1) {
+        fprintf(stderr, "State name or NULL peer check failed\n");
+        return -1;
+    }
+
+    device_connection_init(&connection);
+    make_target(&target, "SEN-VALID-01", 9001U);
+    if (device_connection_open(NULL, &target, MOCK_PASSWORD, 1000) != -1 ||
+        device_connection_open(&connection, NULL, MOCK_PASSWORD, 1000) != -1 ||
+        device_connection_open(&connection, &target, "", 1000) != -1 ||
+        device_connection_open(&connection, &target, MOCK_PASSWORD, 0) != -1 ||
+        device_connection_open(&connection, &target, MOCK_PASSWORD, 60001) != -1 ||
+        device_connection_check_peer(&connection) != -1) {
+        fprintf(stderr, "Invalid open/check_peer arguments accepted\n");
+        return -1;
+    }
+
+    /* Device Type mismatch must fail BEFORE AUTH with ENODEV */
+    if (mock_server_start(&server, "SEN-TYPE-01", 1U, 0, 0) < 0) {
+        return -1;
+    }
+    make_target(&target, "SEN-TYPE-01", server.port);
+    target.type = DEVICE_TYPE_AUTO_FEEDER; /* server is ENV_SENSOR */
+    device_connection_init(&connection);
+    if (device_connection_open(&connection, &target, MOCK_PASSWORD, 1000) == 0 ||
+        errno != ENODEV ||
+        connection.state != DEVICE_CONNECTION_FAILED ||
+        connection.socket_fd != -1 ||
+        connection.token[0] != '\0' ||
+        mock_server_join(&server) < 0) {
+        fprintf(stderr, "Mismatched Device Type was accepted\n");
+        device_connection_close(&connection);
+        return -1;
+    }
+
+    /* Duplicate connection with different expected type must fail with EALREADY */
+    if (mock_server_start(&server, "SEN-DUP-01", 1U, 0, 0) < 0) {
+        return -1;
+    }
+    make_target(&target, "SEN-DUP-01", server.port);
+    target.type = DEVICE_TYPE_ENV_SENSOR;
+    device_connection_init(&connection);
+    if (device_connection_open(&connection, &target, MOCK_PASSWORD, 1000) < 0) {
+        device_connection_close(&connection);
+        mock_server_join(&server);
+        return -1;
+    }
+    other_target = target;
+    other_target.type = DEVICE_TYPE_WATER_PUMP;
+    if (device_connection_open(&connection, &other_target, MOCK_PASSWORD, 1000) == 0 ||
+        errno != EALREADY) {
+        fprintf(stderr, "Different-type reuse was not rejected with EALREADY\n");
+        device_connection_close(&connection);
+        mock_server_join(&server);
+        return -1;
+    }
+    device_connection_close(&connection);
+    return mock_server_join(&server);
+}
+
 int main(void)
 {
     if (test_connect_and_duplicate_prevention() < 0 ||
         test_failed_connections() < 0 ||
-        test_parallel_sessions_and_reconnect() < 0) {
+        test_parallel_sessions_and_reconnect() < 0 ||
+        test_identity_type_port_and_validation_edges() < 0) {
         return EXIT_FAILURE;
     }
 

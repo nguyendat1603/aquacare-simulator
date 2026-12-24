@@ -366,6 +366,48 @@ static int test_malformed_packet_resilience_and_empty_timeout(void)
         return -1;
     }
 
+    /* Short timeout (<200ms no-retry branch) and invalid API argument checks */
+    {
+        char buf[64];
+        char tiny_nonce[2];
+        size_t len = 0;
+        struct aquacare_device invalid_dev;
+        struct discovered_device parsed;
+
+        memset(&invalid_dev, 0, sizeof(invalid_dev));
+        if (discovery_scan(19199U, 80, "127.0.0.1", results, 4U) != 0 ||
+            discovery_scan(0U, 100, "127.0.0.1", results, 4U) != -1 ||
+            discovery_scan(19199U, 0, "127.0.0.1", results, 4U) != -1 ||
+            discovery_scan(19199U, 100, "127.0.0.1", NULL, 4U) != -1 ||
+            discovery_scan(19199U, 100, "not-an-ip", results, 4U) != -1 ||
+            discovery_listener_open(0U) != -1 ||
+            discovery_listener_handle_readable(-1, &worker.devices[0]) != -1 ||
+            discovery_listener_handle_readable(0, NULL) != -1 ||
+            discovery_build_scan_request(NULL, buf, sizeof(buf), &len) != -1 ||
+            discovery_build_scan_request("abc", NULL, sizeof(buf), &len) != -1 ||
+            discovery_parse_scan_request("AQUACARE_SCAN|1|abc123", 22U,
+                                         NULL, 16U) != -1 ||
+            discovery_parse_scan_request("AQUACARE_SCAN|1|abc123", 22U,
+                                         tiny_nonce, sizeof(tiny_nonce)) != -1 ||
+            discovery_parse_scan_request("\r\n", 2U, buf, sizeof(buf)) != -1 ||
+            discovery_parse_scan_request("AQUACARE_SCAN|1|a|b|c", 21U,
+                                         buf, sizeof(buf)) != -1 ||
+            discovery_build_scan_response(NULL, "abc", buf, sizeof(buf), &len) != -1 ||
+            discovery_build_scan_response(&invalid_dev, "abc", buf, sizeof(buf),
+                                          &len) != -1 ||
+            discovery_build_scan_response(&worker.devices[0], "abc", buf, 10U,
+                                          &len) != -1 ||
+            discovery_parse_scan_response(
+                "AQUACARE_HERE|1|abc|WATER_PUMP|PMP-1|9000|0|Pump", 48U,
+                NULL, NULL) != -1 ||
+            discovery_parse_scan_response(
+                "AQUACARE_HERE|1|abc|WATER_PUMP|PMP-1|9000|0|Pump", 48U,
+                NULL, &parsed) != 0) {
+            fprintf(stderr, "Discovery edge-case argument checks failed\n");
+            return -1;
+        }
+    }
+
     return 0;
 }
 
