@@ -588,12 +588,20 @@ static int format_device_status_response(const struct aquacare_device *device,
     }
 
     case DEVICE_TYPE_PH_BALANCER:
-        suffix_len = snprintf(reply + prefix_len,
-                              sizeof(reply) - (size_t)prefix_len,
-                              "lime_wca=%.6g|ph_min=%.6g|current_ph=%.6g",
-                              device->params.ph_balancer.lime_kg,
-                              device->params.ph_balancer.ph_min,
-                              device->params.ph_balancer.current_ph);
+        suffix_len = snprintf(
+            reply + prefix_len,
+            sizeof(reply) - (size_t)prefix_len,
+            "lime_wca=%.6g|ph_min=%.6g|current_ph=%.6g|has_synced_ph=%u|"
+            "dosed_low_ph=%u|dosing_count=%llu|last_dosed_kg=%.6g|"
+            "last_dosed_ph=%.6g",
+            device->params.ph_balancer.lime_kg,
+            device->params.ph_balancer.ph_min,
+            device->params.ph_balancer.current_ph,
+            device->params.ph_balancer.has_synced_ph ? 1U : 0U,
+            device->params.ph_balancer.lime_dosed_for_low_ph ? 1U : 0U,
+            (unsigned long long)device->params.ph_balancer.dosing_count,
+            device->params.ph_balancer.last_dosed_kg,
+            device->params.ph_balancer.last_dosed_ph);
         break;
 
     case DEVICE_TYPE_AUTO_FEEDER: {
@@ -634,7 +642,7 @@ int control_parse_status_response(const char *response,
                                   struct aquacare_device *out_device)
 {
     char copy[CONTROL_RESPONSE_MAX_LEN + 1U];
-    char *fields[14];
+    char *fields[18];
     size_t field_count = 0;
     struct aquacare_device dev;
 
@@ -649,7 +657,7 @@ int control_parse_status_response(const char *response,
 
     memcpy(copy, response, length);
     copy[length] = '\0';
-    if (split_delimited_tokens(copy, '|', fields, 14U, &field_count) < 0 ||
+    if (split_delimited_tokens(copy, '|', fields, 18U, &field_count) < 0 ||
         field_count < 10U ||
         strcmp(fields[0], "OK") != 0 ||
         strcmp(fields[1], "STATUS") != 0) {
@@ -719,7 +727,7 @@ int control_parse_status_response(const char *response,
         break;
 
     case DEVICE_TYPE_PH_BALANCER:
-        if (field_count != 11U ||
+        if ((field_count != 11U && field_count != 16U) ||
             parse_key_double(fields[8], "lime_wca=",
                              &dev.params.ph_balancer.lime_kg) < 0 ||
             parse_key_double(fields[9], "ph_min=",
@@ -728,6 +736,29 @@ int control_parse_status_response(const char *response,
                              &dev.params.ph_balancer.current_ph) < 0) {
             errno = EINVAL;
             return -1;
+        }
+        if (field_count == 16U) {
+            uint64_t synced_flag = 0U;
+            uint64_t dosed_flag = 0U;
+
+            if (strncmp(fields[11], "has_synced_ph=", 14U) != 0 ||
+                parse_strict_u64(fields[11] + 14U, &synced_flag) < 0 ||
+                synced_flag > 1U ||
+                strncmp(fields[12], "dosed_low_ph=", 13U) != 0 ||
+                parse_strict_u64(fields[12] + 13U, &dosed_flag) < 0 ||
+                dosed_flag > 1U ||
+                strncmp(fields[13], "dosing_count=", 13U) != 0 ||
+                parse_strict_u64(fields[13] + 13U,
+                                 &dev.params.ph_balancer.dosing_count) < 0 ||
+                parse_key_double(fields[14], "last_dosed_kg=",
+                                 &dev.params.ph_balancer.last_dosed_kg) < 0 ||
+                parse_key_double(fields[15], "last_dosed_ph=",
+                                 &dev.params.ph_balancer.last_dosed_ph) < 0) {
+                errno = EINVAL;
+                return -1;
+            }
+            dev.params.ph_balancer.has_synced_ph = (synced_flag == 1U);
+            dev.params.ph_balancer.lime_dosed_for_low_ph = (dosed_flag == 1U);
         }
         break;
 
@@ -1065,6 +1096,10 @@ int control_execute_request(struct aquacare_device *device,
                                           target_current_ph) < 0) {
             return write_response_text(response, response_size, out_length,
                                        "ERR|INVALID_ARGUMENT");
+        }
+        if (req->has_current_ph) {
+            device->params.ph_balancer.has_synced_ph =
+                (req->current_ph > 0.0 && req->current_ph <= 14.0);
         }
         snprintf(reply, sizeof(reply), "OK|PH_BALANCER|%.2f|%.2f",
                  device->params.ph_balancer.lime_kg,

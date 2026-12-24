@@ -502,6 +502,33 @@ static int queue_reply(struct client_state *client, const void *data,
     return 0;
 }
 
+static void maybe_run_ph_auto_lime(struct aquacare_device *device,
+                                   struct device_logger *logger)
+{
+    int dosed;
+
+    if (device == NULL || device->type != DEVICE_TYPE_PH_BALANCER) {
+        return;
+    }
+    dosed = device_ph_balancer_evaluate_auto_lime(device);
+    if (dosed == 1) {
+        printf("Auto lime dosing: device %s dispensed Wca=%.2f kg "
+               "(pH=%.2f < pHmin=%.2f, total=%llu)\n",
+               device->id,
+               device->params.ph_balancer.lime_kg,
+               device->params.ph_balancer.current_ph,
+               device->params.ph_balancer.ph_min,
+               (unsigned long long)device->params.ph_balancer.dosing_count);
+        (void)device_log_write(
+            logger, "AUTO_LIME",
+            "%s | AUTO_LIME | pH=%.2f | pHmin=%.2f | Wca=%.2fkg | SUCCESS",
+            device->id,
+            device->params.ph_balancer.current_ph,
+            device->params.ph_balancer.ph_min,
+            device->params.ph_balancer.lime_kg);
+    }
+}
+
 static int handle_tcp_command(struct client_state *client,
                               struct aquacare_device *device,
                               struct device_logger *logger,
@@ -667,6 +694,10 @@ static int handle_tcp_command(struct client_state *client,
                         "power state changed to %s by app %s",
                         device->is_on ? "ON" : "OFF",
                         client->auth.application_id);
+                    if (device->type == DEVICE_TYPE_PH_BALANCER &&
+                        device->is_on) {
+                        maybe_run_ph_auto_lime(device, logger);
+                    }
                 }
             } else if (strncmp(control_reply, "OK|PUMP|", 8U) == 0) {
                 printf("Control: device %s pump params updated "
@@ -708,6 +739,7 @@ static int handle_tcp_command(struct client_state *client,
                     device->params.ph_balancer.ph_min,
                     device->params.ph_balancer.current_ph,
                     client->auth.application_id);
+                maybe_run_ph_auto_lime(device, logger);
             } else if (strncmp(control_reply, "OK|FEED|", 8U) == 0) {
                 printf("Control: device %s feeding schedule updated "
                        "(%s) by %s\n",
