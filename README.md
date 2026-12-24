@@ -1,4 +1,4 @@
-#s
+
 # aquacare-simulator
 Hệ thống chăm sóc hải sản trong hồ nuôi bao gồm các bộ phận:
  - Các cảm biến môi trường đo đạc nồng độ muối, nồng độ oxi, độ pH trong nước
