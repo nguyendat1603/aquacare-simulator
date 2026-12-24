@@ -461,9 +461,17 @@ static void handle_connect(struct pond_registry *registry,
     rc = device_connection_open(&connection, &target, password, 3000);
     memset(password, 0, sizeof(password));
     if (rc < 0) {
-        fprintf(stderr, "Connection to %s failed (state: %s)\n",
-                target.id, device_connection_state_name(connection.state));
-        perror("device_connection_open");
+        if (errno == ENODEV) {
+            fprintf(stderr,
+                    "Connection to %s (%s) at %s:%u refused: device identity mismatch (state: %s)\n",
+                    target.id, device_type_to_string(target.type),
+                    target.ip_address, (unsigned int)target.tcp_port,
+                    device_connection_state_name(connection.state));
+        } else {
+            fprintf(stderr, "Connection to %s failed (state: %s)\n",
+                    target.id, device_connection_state_name(connection.state));
+            perror("device_connection_open");
+        }
         return;
     }
 
@@ -472,8 +480,8 @@ static void handle_connect(struct pond_registry *registry,
            connection.device.ip_address,
            (unsigned int)connection.device.tcp_port);
 
-    (void)device_session_run(&connection);
-    if (pond_add_device(registry, pond->id, &connection.device) >= 0) {
+    if (device_session_run(&connection) == 0 &&
+        pond_add_device(registry, pond->id, &connection.device) >= 0) {
         save_or_warn(registry, db_path);
     }
     if (connection.state != DEVICE_CONNECTION_DISCONNECTED) {

@@ -193,7 +193,29 @@ static int send_and_print_reply(struct device_connection *connection,
 
             if (control_parse_status_response(text, reply_length,
                                               &snapshot) == 0) {
-                connection->device.type = snapshot.type;
+                if (strcmp(snapshot.id, connection->device.id) != 0 ||
+                    snapshot.tcp_port != connection->device.tcp_port ||
+                    (connection->device.type != DEVICE_TYPE_UNKNOWN &&
+                     snapshot.type != connection->device.type)) {
+                    fprintf(stderr,
+                            "Device identity mismatch on %s:%u: expected %s (%s, port %u), got %s (%s, port %u). Closing session.\n",
+                            connection->device.ip_address,
+                            (unsigned int)connection->device.tcp_port,
+                            connection->device.id,
+                            device_type_to_string(connection->device.type),
+                            (unsigned int)connection->device.tcp_port,
+                            snapshot.id,
+                            device_type_to_string(snapshot.type),
+                            (unsigned int)snapshot.tcp_port);
+                    memset(reply, 0, reply_length);
+                    free(reply);
+                    device_connection_close(connection);
+                    errno = ENODEV;
+                    return -1;
+                }
+                if (connection->device.type == DEVICE_TYPE_UNKNOWN) {
+                    connection->device.type = snapshot.type;
+                }
                 connection->device.is_on = snapshot.is_on;
                 memcpy(connection->device.name, snapshot.name,
                        sizeof(connection->device.name));
@@ -587,7 +609,9 @@ static void print_command_help(void)
 int device_session_run(struct device_connection *connection)
 {
     if (connection == NULL ||
-        connection->state != DEVICE_CONNECTION_CONNECTED) {
+        connection->state != DEVICE_CONNECTION_CONNECTED ||
+        connection->socket_fd < 0 ||
+        !auth_token_is_valid(connection->token)) {
         errno = EINVAL;
         return -1;
     }
