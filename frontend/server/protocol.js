@@ -417,10 +417,21 @@ function parseStatusResponse(raw) {
       schedules_raw: kv.schedules || '',
     };
   } else if (type === 'PH_BALANCER') {
+    const hasDosingCount = kv.dosing_count !== undefined && kv.dosing_count !== '';
+    const hasLastDosedKg = kv.last_dosed_kg !== undefined && kv.last_dosed_kg !== '';
+    const hasLastDosedPh = kv.last_dosed_ph !== undefined && kv.last_dosed_ph !== '';
+    const hasSyncedPh = kv.has_synced_ph !== undefined && kv.has_synced_ph !== '';
+    const hasDosedLowPh = kv.dosed_low_ph !== undefined && kv.dosed_low_ph !== '';
     params = {
       lime_kg: Number(kv.lime_wca),
       ph_min: Number(kv.ph_min),
       current_ph: Number(kv.current_ph),
+      ...(hasSyncedPh ? { has_synced_ph: kv.has_synced_ph === '1' } : {}),
+      ...(hasDosedLowPh ? { dosed_low_ph: kv.dosed_low_ph === '1' } : {}),
+      ...(hasDosingCount ? { dosing_count: Number(kv.dosing_count) } : {}),
+      ...(hasLastDosedKg ? { last_dosed_kg: Number(kv.last_dosed_kg) } : {}),
+      ...(hasLastDosedPh ? { last_dosed_ph: Number(kv.last_dosed_ph) } : {}),
+      ...(kv.dosing_state ? { dosing_state: kv.dosing_state } : {}),
     };
   } else if (type === 'AUTO_FEEDER') {
     const schedules = (kv.schedules || '')
@@ -449,6 +460,25 @@ function parseStatusResponse(raw) {
     discovery_port: discoveryPort,
     name,
     params,
+  };
+}
+
+function parseAutoLimeLogEntry(entry) {
+  if (typeof entry !== 'string' || !entry.includes('[AUTO_LIME]')) {
+    return null;
+  }
+  const tsMatch = entry.match(/^\[([^\]]+)\]/);
+  const phMatch = entry.match(/\bpH=([0-9]+(?:\.[0-9]+)?)/i);
+  const phMinMatch = entry.match(/\bpHmin=([0-9]+(?:\.[0-9]+)?)/i);
+  const wcaMatch = entry.match(/\bWca=([0-9]+(?:\.[0-9]+)?)/i);
+  const okMatch = /\bSUCCESS\b/i.test(entry);
+  if (!okMatch) return null;
+  return {
+    timestamp: tsMatch ? tsMatch[1] : null,
+    ph: phMatch ? Number(phMatch[1]) : null,
+    ph_min: phMinMatch ? Number(phMinMatch[1]) : null,
+    wca_kg: wcaMatch ? Number(wcaMatch[1]) : null,
+    raw: entry,
   };
 }
 
@@ -512,6 +542,7 @@ module.exports = {
   parseInfoDeviceId,
   parseAuthResponse,
   parseStatusResponse,
+  parseAutoLimeLogEntry,
   parseLogsResponse,
   parseControlResponse,
   formatAeratorSchedules,

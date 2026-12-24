@@ -12,6 +12,7 @@ const {
   parseInfoResponse,
   parseAuthResponse,
   parseStatusResponse,
+  parseAutoLimeLogEntry,
   parseLogsResponse,
   parseControlResponse,
   formatAeratorSchedules,
@@ -89,6 +90,267 @@ function createBridgeApp({ pondStorePath } = {}) {
   const appId = generateAppId();
   const pondStore = new PondStore(pondStorePath);
   const sessions = new Map(); // key: `${host}:${port}` -> session object
+  const pendingPhSync = new Set(); // device_id set awaiting TCP SET_PH sync on connect
+
+  function isValidSensorPh(value) {
+    return typeof value === 'number' && Number.isFinite(value) && value > 0 && value <= 14;
+  }
+
+  function findConnectedSessionForPondDevice(dev) {
+    if (!dev || !dev.ip_address || !dev.tcp_port) return null;
+    const key = `${dev.ip_address}:${dev.tcp_port}`;
+    const s = sessions.get(key);
+    if (
+      !s ||
+      s.state !== 'CONNECTED' ||
+      !s.verified_identity ||
+      !s.token ||
+      !s.client ||
+      !s.client.isOpen()
+    ) {
+      return null;
+    }
+    if (dev.id && s.device_id !== dev.id) return null;
+    if (dev.type && dev.type !== 'UNKNOWN' && s.device_type !== dev.type) return null;
+    return s;
+  }
+
+  function getPrimaryEnvSensorForPond(pond) {
+    if (!pond || !Array.isArray(pond.devices)) {
+      return { device: null, session: null, connected: false, is_on: false, ph: null };
+    }
+    const sensors = pond.devices.filter((d) => d.type === 'ENV_SENSOR');
+    if (sensors.length === 0) {
+      return { device: null, session: null, connected: false, is_on: false, ph: null };
+    }
+    // Same selection priority as UI: first connected+ON sensor, else first connected, else first registered
+    let fallbackConnected = null;
+    for (const dev of sensors) {
+      const s = findConnectedSessionForPondDevice(dev);
+      if (s && s.status && s.status.params) {
+        const phVal = Number(s.status.params.ph);
+        if (s.status.is_on && isValidSensorPh(phVal)) {
+          return { device: dev, session: s, connected: true, is_on: true, ph: phVal };
+        }
+        if (!fallbackConnected) {
+          fallbackConnected = {
+            device: dev,
+            session: s,
+            connected: true,
+            is_on: Boolean(s.status.is_on),
+            ph: s.status.is_on && isValidSensorPh(phVal) ? phVal : null,
+          };
+        }
+      }
+    }
+    if (fallbackConnected) return fallbackConnected;
+    return { device: sensors[0], session: null, connected: false, is_on: false, ph: null };
+  }
+
+  async function inspectAutoLimeLogs(session) {
+    if (!session || session.device_type !== 'PH_BALANCER' || !session.client || !session.client.isOpen()) {
+      return;
+    }
+    try {
+      const raw = await session.client.sendCommand(
+        `GET_LOGS ${session.app_id} ${session.token} 10`
+      );
+      const parsed = parseLogsResponse(raw);
+      if (!parsed || !Array.isArray(parsed.entries)) return;
+      let latest = null;
+      let count = 0;
+      for (const line of parsed.entries) {
+        const entry = parseAutoLimeLogEntry(line);
+        if (entry) {
+          count += 1;
+          latest = entry;
+        }
+      }
+      if (latest) {
+        session.last_auto_lime = {
+          count,
+          wca_kg: latest.wca_kg,
+          ph: latest.ph,
+          ph_min: latest.ph_min,
+          timestamp: latest.timestamp,
+        };
+      }
+    } catch (_) {
+      // best-effort log inspection
+    }
+  }
+
+  function buildPhSyncInfo(session) {
+    if (!session || session.device_type !== 'PH_BALANCER') return null;
+    const assigned = session.device_id ? pondStore.findDevicePond(session.device_id) : null;
+    const pond = assigned ? assigned.pond : null;
+    const pondPhMin = pond && Number.isFinite(Number(pond.target_ph_min)) ? Number(pond.target_ph_min) : null;
+    const sensor = pond
+      ? getPrimaryEnvSensorForPond(pond)
+      : { device: null, session: null, connected: false, is_on: false, ph: null };
+
+    const params = session.status && session.status.params ? session.status.params : {};
+    const deviceOn = Boolean(session.status && session.status.is_on);
+    const devicePhMin = Number.isFinite(Number(params.ph_min)) ? Number(params.ph_min) : null;
+    const deviceCurrentPh = Number.isFinite(Number(params.current_ph)) ? Number(params.current_ph) : null;
+
+    const phMinSynced =
+      pondPhMin === null ||
+      (devicePhMin !== null && Math.abs(devicePhMin - pondPhMin) < 0.005);
+    const sensorPhSynced =
+      sensor.connected &&
+      sensor.is_on &&
+      isValidSensorPh(sensor.ph) &&
+      deviceCurrentPh !== null &&
+      Math.abs(deviceCurrentPh - sensor.ph) < 0.005 &&
+      (params.has_synced_ph === true || Boolean(session.last_synced_ph && session.last_synced_ph.has_sensor_ph));
+
+    const pending = pendingPhSync.has(session.device_id) || !phMinSynced;
+
+    // Dosing confirmation ONLY from Device Server status or AUTO_LIME log
+    const statusDosingCount = Number.isFinite(Number(params.dosing_count)) ? Number(params.dosing_count) : 0;
+    const statusLastDosedKg = Number.isFinite(Number(params.last_dosed_kg)) ? Number(params.last_dosed_kg) : 0;
+    const statusLastDosedPh = Number.isFinite(Number(params.last_dosed_ph)) ? Number(params.last_dosed_ph) : null;
+    const logInfo = session.last_auto_lime || null;
+
+    const dosingCount = statusDosingCount > 0 ? statusDosingCount : (logInfo ? logInfo.count : 0);
+    const lastDosedKg = statusLastDosedKg > 0 ? statusLastDosedKg : (logInfo && logInfo.wca_kg ? logInfo.wca_kg : 0);
+    const lastDosedPh = statusLastDosedPh !== null ? statusLastDosedPh : (logInfo ? logInfo.ph : null);
+    const lastDosedAt = logInfo ? logInfo.timestamp : null;
+
+    let operationalState = 'MONITORING';
+    const effectivePhMin = pondPhMin !== null ? pondPhMin : devicePhMin;
+    if (!deviceOn) {
+      operationalState = 'OFF';
+    } else if (!sensor.connected || !sensor.is_on || !isValidSensorPh(sensor.ph)) {
+      operationalState = 'NO_SENSOR';
+    } else if (!phMinSynced || !sensorPhSynced) {
+      operationalState = 'WAITING_SYNC';
+    } else if (params.dosing_state === 'DOSING') {
+      operationalState = 'DOSING';
+    } else if (effectivePhMin !== null && sensor.ph < effectivePhMin) {
+      const confirmedDosed =
+        params.dosed_low_ph === true ||
+        (params.dosed_low_ph === undefined && dosingCount > 0 && lastDosedKg > 0);
+      if (confirmedDosed && lastDosedKg > 0) {
+        operationalState = 'DOSED';
+      } else {
+        operationalState = 'WAITING_SYNC';
+      }
+    } else {
+      operationalState = 'MONITORING';
+    }
+
+    return {
+      pond_id: pond ? pond.id : null,
+      pond_ph_min: pondPhMin,
+      sensor_device_id: sensor.device ? sensor.device.id : null,
+      sensor_connected: sensor.connected,
+      sensor_on: sensor.is_on,
+      sensor_ph: sensor.ph,
+      ph_min_synced: phMinSynced,
+      sensor_ph_synced: sensorPhSynced,
+      pending_sync: pending,
+      dosing_count: dosingCount,
+      last_dosed_kg: lastDosedKg,
+      last_dosed_ph: lastDosedPh,
+      last_dosed_at: lastDosedAt,
+      operational_state: operationalState,
+    };
+  }
+
+  async function syncPhBalancerSession(session, { force = false, overrideLimeKg = null } = {}) {
+    if (
+      !session ||
+      session.device_type !== 'PH_BALANCER' ||
+      session.state !== 'CONNECTED' ||
+      !session.verified_identity ||
+      !session.token ||
+      !session.client ||
+      !session.client.isOpen()
+    ) {
+      return { synced: false };
+    }
+
+    const assigned = session.device_id ? pondStore.findDevicePond(session.device_id) : null;
+    const pond = assigned ? assigned.pond : null;
+    const params = session.status && session.status.params ? session.status.params : {};
+
+    const limeKg =
+      overrideLimeKg !== null && Number.isFinite(Number(overrideLimeKg))
+        ? Number(overrideLimeKg)
+        : Number.isFinite(Number(params.lime_kg))
+        ? Number(params.lime_kg)
+        : 10.0;
+
+    const phMin =
+      pond && Number.isFinite(Number(pond.target_ph_min))
+        ? Number(pond.target_ph_min)
+        : Number.isFinite(Number(params.ph_min))
+        ? Number(params.ph_min)
+        : 7.5;
+
+    const sensor = pond
+      ? getPrimaryEnvSensorForPond(pond)
+      : { connected: false, is_on: false, ph: null };
+    const hasValidSensorPh = sensor.connected && sensor.is_on && isValidSensorPh(sensor.ph);
+    const sensorPh = hasValidSensorPh ? sensor.ph : null;
+
+    const prev = session.last_synced_ph;
+    const isPending = pendingPhSync.has(session.device_id);
+    if (
+      !force &&
+      !isPending &&
+      prev &&
+      Math.abs(prev.lime_kg - limeKg) < 0.0001 &&
+      Math.abs(prev.ph_min - phMin) < 0.0001 &&
+      prev.has_sensor_ph === hasValidSensorPh &&
+      (!hasValidSensorPh || Math.abs(prev.current_ph - sensorPh) < 0.0001)
+    ) {
+      return { synced: false, skipped: true };
+    }
+
+    const cmd = hasValidSensorPh
+      ? `SET_PH ${session.app_id} ${session.token} ${limeKg} ${phMin} ${sensorPh}`
+      : `SET_PH ${session.app_id} ${session.token} ${limeKg} ${phMin}`;
+
+    const raw = await session.client.sendCommand(cmd);
+    const parsed = parseControlResponse(raw);
+    if (!parsed.ok) {
+      return { synced: false, error: parsed.error || raw, code: parsed.code, raw };
+    }
+
+    session.last_synced_ph = {
+      lime_kg: limeKg,
+      ph_min: phMin,
+      current_ph: sensorPh,
+      has_sensor_ph: hasValidSensorPh,
+    };
+    pendingPhSync.delete(session.device_id);
+
+    const { status } = await refreshSessionStatus(session);
+    if (status && status.is_on && hasValidSensorPh && sensorPh < phMin) {
+      await inspectAutoLimeLogs(session);
+    }
+    return { synced: true, raw, status };
+  }
+
+  async function syncPondPhBalancers(pond, { force = false } = {}) {
+    if (!pond || !Array.isArray(pond.devices)) return;
+    const balancers = pond.devices.filter((d) => d.type === 'PH_BALANCER');
+    for (const dev of balancers) {
+      const s = findConnectedSessionForPondDevice(dev);
+      if (s) {
+        try {
+          await syncPhBalancerSession(s, { force });
+        } catch (err) {
+          console.warn(`[bridge] Failed to sync PH_BALANCER ${dev.id}: ${err.message}`);
+        }
+      } else {
+        pendingPhSync.add(dev.id);
+      }
+    }
+  }
 
   function serializeSession(s) {
     return {
@@ -109,6 +371,7 @@ function createBridgeApp({ pondStorePath } = {}) {
         Boolean(s.client && s.client.isOpen()),
       last_error: s.last_error,
       status: s.status,
+      ...(s.device_type === 'PH_BALANCER' ? { ph_sync: buildPhSyncInfo(s) } : {}),
     };
   }
 
@@ -522,6 +785,20 @@ function createBridgeApp({ pondStorePath } = {}) {
 
         await refreshSessionStatus(session);
 
+        // Auto-sync PH_BALANCER on connect/reconnect, or propagate ENV_SENSOR pH to same-pond PH_BALANCERs
+        if (session.device_type === 'PH_BALANCER') {
+          try {
+            await syncPhBalancerSession(session, { force: true });
+          } catch (syncErr) {
+            console.warn(`[bridge] Initial PH_BALANCER sync failed for ${session.device_id}: ${syncErr.message}`);
+          }
+        } else if (session.device_type === 'ENV_SENSOR' && session.device_id) {
+          const assigned = pondStore.findDevicePond(session.device_id);
+          if (assigned && assigned.pond) {
+            await syncPondPhBalancers(assigned.pond, { force: false });
+          }
+        }
+
         return sendJson(res, 200, { ok: true, session: serializeSession(session) });
       } catch (err) {
         destroySession(session, err.message);
@@ -597,6 +874,20 @@ function createBridgeApp({ pondStorePath } = {}) {
           const parsed = parseControlResponse(raw);
           return sendJson(res, 400, { ok: false, error: parsed.error || raw, code: parsed.code, raw });
         }
+        if (status.type === 'ENV_SENSOR' && status.id) {
+          const assigned = pondStore.findDevicePond(status.id);
+          if (assigned && assigned.pond) {
+            await syncPondPhBalancers(assigned.pond, { force: false });
+          }
+        } else if (status.type === 'PH_BALANCER') {
+          await syncPhBalancerSession(session, { force: false });
+          return sendJson(res, 200, {
+            ok: true,
+            raw,
+            status: session.status || status,
+            ph_sync: buildPhSyncInfo(session),
+          });
+        }
         return sendJson(res, 200, { ok: true, raw, status });
       }
 
@@ -636,6 +927,24 @@ function createBridgeApp({ pondStorePath } = {}) {
           return sendJson(res, 400, { ok: false, error: parsed.error, code: parsed.code, raw });
         }
         const { status } = await refreshSessionStatus(session);
+        if (session.device_type === 'PH_BALANCER') {
+          if (stateStr === 'ON') {
+            await syncPhBalancerSession(session, { force: true });
+          }
+          return sendJson(res, 200, {
+            ok: true,
+            power: stateStr,
+            raw,
+            status: session.status || status,
+            ph_sync: buildPhSyncInfo(session),
+          });
+        }
+        if (session.device_type === 'ENV_SENSOR' && session.device_id) {
+          const assigned = pondStore.findDevicePond(session.device_id);
+          if (assigned && assigned.pond) {
+            await syncPondPhBalancers(assigned.pond, { force: false });
+          }
+        }
         return sendJson(res, 200, { ok: true, power: stateStr, raw, status });
       }
 
@@ -691,22 +1000,80 @@ function createBridgeApp({ pondStorePath } = {}) {
 
       if (method === 'POST' && action === 'ph') {
         const lime = Number(body.lime_kg ?? body.wca);
-        const phMin = Number(body.ph_min);
-        const hasCurrent = body.current_ph !== undefined && body.current_ph !== '' && body.current_ph !== null;
-        const currentPh = hasCurrent ? Number(body.current_ph) : null;
-        if (!Number.isFinite(lime) || !Number.isFinite(phMin)) {
-          return sendJson(res, 400, { ok: false, error: 'lime_kg and ph_min are required' });
+        if (!Number.isFinite(lime) || lime <= 0) {
+          return sendJson(res, 400, { ok: false, error: 'lime_kg must be a positive number' });
         }
-        const cmd = hasCurrent && Number.isFinite(currentPh)
-          ? `SET_PH ${session.app_id} ${session.token} ${lime} ${phMin} ${currentPh}`
-          : `SET_PH ${session.app_id} ${session.token} ${lime} ${phMin}`;
+
+        const assigned = session.device_id ? pondStore.findDevicePond(session.device_id) : null;
+        const pond = assigned ? assigned.pond : null;
+        const currentParams = session.status && session.status.params ? session.status.params : {};
+
+        // Resolve pHmin strictly from pond target_ph_min first, then explicit body, then device current pHmin
+        const explicitPhMin =
+          body.ph_min !== undefined && body.ph_min !== '' && body.ph_min !== null
+            ? Number(body.ph_min)
+            : null;
+        const phMin =
+          pond && Number.isFinite(Number(pond.target_ph_min))
+            ? Number(pond.target_ph_min)
+            : Number.isFinite(explicitPhMin)
+            ? explicitPhMin
+            : Number.isFinite(Number(currentParams.ph_min))
+            ? Number(currentParams.ph_min)
+            : null;
+
+        if (!Number.isFinite(phMin)) {
+          return sendJson(res, 400, { ok: false, error: 'ph_min could not be resolved from pond or request' });
+        }
+
+        // Resolve current_ph strictly from same-pond primary connected+ON ENV_SENSOR (never defaults)
+        const sensor = pond
+          ? getPrimaryEnvSensorForPond(pond)
+          : { connected: false, is_on: false, ph: null };
+        const hasValidSensorPh = sensor.connected && sensor.is_on && isValidSensorPh(sensor.ph);
+        const explicitCurrent =
+          body.current_ph !== undefined && body.current_ph !== '' && body.current_ph !== null
+            ? Number(body.current_ph)
+            : null;
+        const currentPh = hasValidSensorPh
+          ? sensor.ph
+          : !pond && isValidSensorPh(explicitCurrent)
+          ? explicitCurrent
+          : null;
+
+        const cmd =
+          currentPh !== null
+            ? `SET_PH ${session.app_id} ${session.token} ${lime} ${phMin} ${currentPh}`
+            : `SET_PH ${session.app_id} ${session.token} ${lime} ${phMin}`;
         const raw = await session.client.sendCommand(cmd);
         const parsed = parseControlResponse(raw);
         if (!parsed.ok) {
           return sendJson(res, 400, { ok: false, error: parsed.error, code: parsed.code, raw });
         }
+
+        session.last_synced_ph = {
+          lime_kg: lime,
+          ph_min: phMin,
+          current_ph: currentPh,
+          has_sensor_ph: currentPh !== null,
+        };
+        if (session.device_id) {
+          pendingPhSync.delete(session.device_id);
+        }
+
         const { status } = await refreshSessionStatus(session);
-        return sendJson(res, 200, { ok: true, lime_kg: lime, ph_min: phMin, current_ph: currentPh, raw, status });
+        if (status && status.is_on && currentPh !== null && currentPh < phMin) {
+          await inspectAutoLimeLogs(session);
+        }
+        return sendJson(res, 200, {
+          ok: true,
+          lime_kg: lime,
+          ph_min: phMin,
+          current_ph: currentPh,
+          raw,
+          status: session.status || status,
+          ph_sync: buildPhSyncInfo(session),
+        });
       }
 
       if (method === 'POST' && action === 'feed') {
@@ -814,6 +1181,18 @@ function createBridgeApp({ pondStorePath } = {}) {
           });
         }
       }
+      if (nextDev && nextDev.type === 'PH_BALANCER') {
+        const connectedPh = findConnectedSessionForPondDevice(nextDev);
+        if (connectedPh) {
+          try {
+            await syncPhBalancerSession(connectedPh, { force: true });
+          } catch (_) {
+            pendingPhSync.add(nextDev.id);
+          }
+        } else {
+          pendingPhSync.add(nextDev.id);
+        }
+      }
       return sendJson(res, 200, { ok: true, pond: result.pond, updated: result.updated });
     }
 
@@ -828,6 +1207,7 @@ function createBridgeApp({ pondStorePath } = {}) {
       if (method === 'PUT') {
         const body = await readJsonBody(req);
         const pond = pondStore.update(pondId, body);
+        await syncPondPhBalancers(pond, { force: true });
         return sendJson(res, 200, { ok: true, pond });
       }
       if (method === 'DELETE') {
