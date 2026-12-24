@@ -49,6 +49,7 @@
     changePassTarget: null, // { id, key }
     editingPondId: null, // null = create mode
     manualDevicePondId: null, // pond ID captured when opening manual add modal
+    lastNotifiedAutoLime: new Map(), // device_id -> dosing_count
   };
 
   // --- Utilities ---
@@ -304,12 +305,31 @@
     updateScannerPondOptions();
   }
 
+  function notifyPhAutoLimeIfNew(devId, phSync) {
+    if (!devId || !phSync || phSync.operational_state !== 'DOSED') return false;
+    const count = Number(phSync.dosing_count) || 0;
+    const kg = Number(phSync.last_dosed_kg) || 0;
+    if (count <= 0 || kg <= 0) return false;
+    const prevCount = state.lastNotifiedAutoLime.get(devId) || 0;
+    if (count <= prevCount) return false;
+    state.lastNotifiedAutoLime.set(devId, count);
+    const phText = typeof phSync.last_dosed_ph === 'number' ? phSync.last_dosed_ph.toFixed(2) : (typeof phSync.sensor_ph === 'number' ? phSync.sensor_ph.toFixed(2) : '--');
+    const phMinText = typeof phSync.pond_ph_min === 'number' ? phSync.pond_ph_min.toFixed(2) : '--';
+    const msg = `Tự động phun ${kg.toFixed(1)} kg vôi (pH=${phText} < pHmin=${phMinText}, lần #${count})`;
+    appendLog('AUTO_LIME', devId, msg, phSync.last_dosed_at || nowTs());
+    showToast('success', `${devId}: ${msg}`);
+    return true;
+  }
+
   async function loadSessions() {
     try {
       const res = await api('GET', '/api/sessions');
       state.sessions.clear();
       for (const s of res.sessions || []) {
         state.sessions.set(s.key, s);
+        if (s.device_type === 'PH_BALANCER' && s.ph_sync) {
+          notifyPhAutoLimeIfNew(s.device_id, s.ph_sync);
+        }
       }
     } catch (_) {
       // ignore transient errors
@@ -323,7 +343,10 @@
       const sess = state.sessions.get(key);
       if (sess) {
         if (res.status) sess.status = res.status;
-        if (res.ph_sync !== undefined) sess.ph_sync = res.ph_sync;
+        if (res.ph_sync !== undefined) {
+          sess.ph_sync = res.ph_sync;
+          notifyPhAutoLimeIfNew(sess.device_id || dev?.id, res.ph_sync);
+        }
       }
       if (dev?.type === 'ENV_SENSOR') {
         await loadSessions();
@@ -819,11 +842,17 @@
             ? sensorSess.status.params.ph
             : null);
 
-      const opState = phSync?.operational_state || (!isOn ? 'OFF' : (!sensorConnected || !sensorOn || sensorPh === null ? 'NO_SENSOR' : 'WAITING_SYNC'));
+      const opState = !connected
+        ? 'DISCONNECTED'
+        : (phSync?.operational_state || (!isOn ? 'OFF' : (!sensorConnected || !sensorOn || sensorPh === null ? 'NO_SENSOR' : 'WAITING_SYNC')));
       let opBadgeClass = 'bg-surface-subtle text-on-surface-muted border-outline-variant';
       let opIcon = 'pause_circle';
       let opText = 'Thiết bị đang tắt';
-      if (opState === 'OFF') {
+      if (opState === 'DISCONNECTED') {
+        opBadgeClass = 'bg-surface-subtle text-on-surface-muted border-outline-variant';
+        opIcon = 'link_off';
+        opText = 'Chưa kết nối thiết bị';
+      } else if (opState === 'OFF') {
         opBadgeClass = 'bg-surface-subtle text-on-surface-muted border-outline-variant';
         opIcon = 'power_settings_new';
         opText = 'Thiết bị đang tắt';
@@ -831,6 +860,14 @@
         opBadgeClass = 'bg-surface-subtle text-on-surface-muted border-outline-variant';
         opIcon = 'sensors_off';
         opText = 'Chưa có dữ liệu cảm biến';
+      } else if (opState === 'DEVICE_OUTDATED') {
+        opBadgeClass = 'bg-warning-container text-on-warning-container border-warning/40';
+        opIcon = 'warning';
+        opText = 'device_server đang chạy bản cũ — cần biên dịch & khởi động lại';
+      } else if (opState === 'SYNC_ERROR') {
+        opBadgeClass = 'bg-error-container text-on-error-container border-error/30';
+        opIcon = 'error';
+        opText = `Lỗi đồng bộ: ${phSync?.sync_error || 'Không xác định'}`;
       } else if (opState === 'WAITING_SYNC') {
         opBadgeClass = 'bg-primary-container/60 text-on-primary-container border-teal-accent/30';
         opIcon = 'sync';
@@ -871,9 +908,12 @@
             <span class="font-body text-label-sm text-on-surface-muted">Đồng bộ từ cảm biến môi trường</span>
           </div>
         </div>
-        <div class="flex items-center gap-2 px-3 py-2 rounded border ${opBadgeClass}">
-          <span class="material-symbols-outlined text-body-md shrink-0" aria-hidden="true">${opIcon}</span>
-          <span class="font-label text-label-sm">${esc(opText)}</span>
+        <div class="flex items-center justify-between gap-2 px-3 py-2 rounded border ${opBadgeClass}">
+          <div class="flex items-center gap-2 min-w-0">
+            <span class="material-symbols-outlined text-body-md shrink-0" aria-hidden="true">${opIcon}</span>
+            <span class="font-label text-label-sm">${esc(opText)}</span>
+          </div>
+          ${opState === 'SYNC_ERROR' ? `<button type="button" data-action="refresh-status" data-key="${esc(key)}" class="shrink-0 px-2 py-0.5 rounded bg-surface-card border border-error/40 text-on-error-container font-label text-label-sm cursor-pointer">Thử lại</button>` : ''}
         </div>
         <div data-drawer="${esc(key)}" ${drawerOpen ? '' : 'hidden'} class="bg-surface-subtle rounded p-3 border border-outline flex flex-wrap items-end gap-3">
           <label class="flex flex-col gap-1">
@@ -1054,7 +1094,10 @@
             ...expectedIdentityFields(d),
           });
           if (res.status) sess.status = res.status;
-          if (res.ph_sync !== undefined) sess.ph_sync = res.ph_sync;
+          if (res.ph_sync !== undefined) {
+            sess.ph_sync = res.ph_sync;
+            notifyPhAutoLimeIfNew(d.id, res.ph_sync);
+          }
           d.last_known_on = nextPower === 'ON';
           appendLog('CONTROL', d.id, `Đã chuyển trạng thái nguồn sang ${nextPower === 'ON' ? 'BẬT' : 'TẮT'}`);
           showToast('success', `${d.id}: Đã ${nextPower === 'ON' ? 'BẬT' : 'TẮT'}`);
@@ -1234,8 +1277,30 @@
           if (res.status) sess.status = res.status;
           if (res.ph_sync !== undefined) sess.ph_sync = res.ph_sync;
           state.openDrawers.delete(key);
-          appendLog('CONTROL', d.id, `Đã cập nhật lượng vôi Wca=${lime_kg} kg`);
-          showToast('success', `${d.id}: Đã lưu lượng vôi Wca=${lime_kg} kg`);
+          const syncState = res.ph_sync?.operational_state;
+          if (syncState === 'DOSED' && Number(res.ph_sync?.last_dosed_kg) > 0) {
+            const notified = notifyPhAutoLimeIfNew(d.id, res.ph_sync);
+            if (!notified) {
+              const msg = `Đã lưu Wca=${lime_kg} kg, pHmin=${res.ph_min}; thiết bị xác nhận đã phun ${Number(res.ph_sync.last_dosed_kg).toFixed(1)} kg vôi`;
+              appendLog('CONTROL', d.id, msg);
+              showToast('success', `${d.id}: ${msg}`);
+            }
+          } else if (syncState === 'DEVICE_OUTDATED') {
+            const msg = 'device_server đang chạy bản cũ, chưa hỗ trợ tự động phun vôi — hãy biên dịch và khởi động lại device_server';
+            appendLog('ERROR', d.id, msg);
+            showToast('warning', `${d.id}: ${msg}`);
+          } else if (syncState === 'NO_SENSOR') {
+            const msg = `Đã cập nhật Wca=${lime_kg} kg, pHmin=${res.ph_min} (chưa có dữ liệu cảm biến hợp lệ nên chưa kích hoạt phun vôi)`;
+            appendLog('CONTROL', d.id, msg);
+            showToast('info', `${d.id}: ${msg}`);
+          } else if (syncState === 'SYNC_ERROR' || syncState === 'WAITING_SYNC') {
+            const reason = res.ph_sync?.sync_error || 'Device Server chưa xác nhận đầy đủ trạng thái đồng bộ';
+            appendLog('ERROR', d.id, `Đã gửi Wca=${lime_kg} kg nhưng đồng bộ chưa hoàn tất: ${reason}`);
+            showToast('warning', `${d.id}: Đồng bộ chưa hoàn tất — ${reason}`);
+          } else {
+            appendLog('CONTROL', d.id, `Đã đồng bộ Wca=${lime_kg} kg, pHmin=${res.ph_min}`);
+            showToast('success', `${d.id}: Đã đồng bộ Wca=${lime_kg} kg`);
+          }
           renderDevicesGrid();
           renderSidebar();
         } catch (err) {
