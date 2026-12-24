@@ -9,7 +9,7 @@ const {
   TcpFramedClient,
   discoverDevices,
   generateAppId,
-  parseInfoDeviceId,
+  parseInfoResponse,
   parseAuthResponse,
   parseStatusResponse,
   parseLogsResponse,
@@ -99,50 +99,250 @@ function createBridgeApp({ pondStorePath } = {}) {
       device_id: s.device_id,
       device_type: s.device_type,
       device_name: s.device_name,
+      verified_identity: Boolean(s.verified_identity),
       app_id: s.app_id,
       token_prefix: s.token ? `${s.token.slice(0, 8)}...` : null,
-      authenticated: s.state === 'CONNECTED' && Boolean(s.token) && Boolean(s.client && s.client.isOpen()),
+      authenticated:
+        s.state === 'CONNECTED' &&
+        Boolean(s.verified_identity) &&
+        Boolean(s.token) &&
+        Boolean(s.client && s.client.isOpen()),
       last_error: s.last_error,
       status: s.status,
     };
   }
 
-  function resolveSession(keyOrId) {
+  function destroySession(session, reason) {
+    if (!session) return;
+    if (session.client) {
+      session.client.onCloseCallback = null;
+      session.client.close();
+    }
+    session.state = 'DISCONNECTED';
+    session.token = null;
+    session.verified_identity = false;
+    session.status = null;
+    if (reason) {
+      session.last_error = reason;
+    }
+    if (sessions.get(session.key) === session) {
+      sessions.delete(session.key);
+    }
+  }
+
+  function invalidateDeviceSessions({ host, port, deviceId, reason }) {
+    const keysToDestroy = new Set();
+    if (host && port) {
+      keysToDestroy.add(`${host}:${port}`);
+    }
+    for (const [k, s] of sessions.entries()) {
+      if (deviceId && s.device_id === deviceId) {
+        keysToDestroy.add(k);
+      }
+      if (host && port && s.host === host && Number(s.port) === Number(port)) {
+        keysToDestroy.add(k);
+      }
+    }
+    for (const k of keysToDestroy) {
+      const s = sessions.get(k);
+      if (s) {
+        console.warn(`[bridge] Invalidating session ${k}: ${reason || 'device updated/removed'}`);
+        destroySession(s, reason);
+      }
+    }
+  }
+
+  function buildMismatchError(host, port, expected, actual) {
+    const expId = expected.device_id || '(không rõ)';
+    const expType = expected.device_type || '(không rõ)';
+    const expPort = expected.tcp_port || port;
+    const actId = actual.device_id || '(không rõ)';
+    const actType = actual.device_type || '(không rõ)';
+    const actPort = actual.tcp_port || '(không rõ)';
+    return {
+      ok: false,
+      code: 'DEVICE_IDENTITY_MISMATCH',
+      error: `Không thể kết nối: Thiết bị tại ${host}:${port} có ID ${actId} và loại ${actType} (cổng ${actPort}), không khớp với ${expId} và ${expType} (cổng ${expPort}).`,
+      expected: {
+        device_id: expected.device_id || null,
+        device_type: expected.device_type || null,
+        tcp_port: expected.tcp_port || null,
+      },
+      actual: {
+        device_id: actual.device_id || null,
+        device_type: actual.device_type || null,
+        tcp_port: actual.tcp_port || null,
+      },
+    };
+  }
+
+  function findRegisteredDeviceByHostPort(host, port) {
+    for (const pond of pondStore.list()) {
+      for (const dev of pond.devices) {
+        if (dev.ip_address === host && Number(dev.tcp_port) === Number(port)) {
+          return { pond, device: dev };
+        }
+      }
+    }
+    return null;
+  }
+
+  function extractExpectedIdentity(source, fallbackHost, fallbackPort) {
+    const rawId = source?.expected_device_id ?? source?.device_id ?? null;
+    const rawType = source?.expected_device_type ?? source?.device_type ?? null;
+    const rawPort = source?.expected_tcp_port ?? source?.tcp_port ?? null;
+
+    let device_id = rawId ? String(rawId).trim() : null;
+    let device_type = rawType ? String(rawType).trim().toUpperCase() : null;
+    let tcp_port = rawPort !== null && rawPort !== undefined && rawPort !== '' ? Number(rawPort) : null;
+    if (tcp_port !== null && (!Number.isInteger(tcp_port) || tcp_port <= 0 || tcp_port > 65535)) {
+      tcp_port = null;
+    }
+
+    // Cross-check PondStore if registered by device_id or host:port
+    if (device_id) {
+      const reg = pondStore.findDevicePond(device_id);
+      if (reg && reg.device) {
+        if (!device_type && reg.device.type && reg.device.type !== 'UNKNOWN') {
+          device_type = String(reg.device.type).toUpperCase();
+        }
+        if (!tcp_port && reg.device.tcp_port) {
+          tcp_port = Number(reg.device.tcp_port);
+        }
+      }
+    } else if (fallbackHost && fallbackPort) {
+      const regByAddr = findRegisteredDeviceByHostPort(fallbackHost, fallbackPort);
+      if (regByAddr && regByAddr.device) {
+        device_id = regByAddr.device.id;
+        if (!device_type && regByAddr.device.type && regByAddr.device.type !== 'UNKNOWN') {
+          device_type = String(regByAddr.device.type).toUpperCase();
+        }
+        if (!tcp_port && regByAddr.device.tcp_port) {
+          tcp_port = Number(regByAddr.device.tcp_port);
+        }
+      }
+    }
+
+    if (!tcp_port && fallbackPort) {
+      tcp_port = Number(fallbackPort);
+    }
+
+    return { device_id, device_type, tcp_port };
+  }
+
+  function identityMatches(expected, actual) {
+    if (!actual || !actual.device_id || !actual.device_type || !actual.tcp_port) {
+      return false;
+    }
+    if (expected.device_id && actual.device_id !== expected.device_id) {
+      return false;
+    }
+    if (expected.device_type && actual.device_type.toUpperCase() !== expected.device_type.toUpperCase()) {
+      return false;
+    }
+    if (expected.tcp_port && Number(actual.tcp_port) !== Number(expected.tcp_port)) {
+      return false;
+    }
+    return true;
+  }
+
+  function resolveSession(keyOrId, expected = null) {
     const decoded = decodeURIComponent(keyOrId);
     if (sessions.has(decoded)) {
       return sessions.get(decoded);
     }
+    // Lookup by device_id ONLY when strictly consistent with PondStore / expected identity
     for (const s of sessions.values()) {
       if (s.device_id && s.device_id === decoded) {
+        const reg = pondStore.findDevicePond(decoded);
+        if (reg && reg.device) {
+          if (
+            reg.device.ip_address !== s.host ||
+            Number(reg.device.tcp_port) !== Number(s.port) ||
+            (reg.device.type && reg.device.type !== 'UNKNOWN' && s.device_type !== reg.device.type)
+          ) {
+            continue;
+          }
+        }
+        if (expected) {
+          if (expected.device_type && s.device_type !== expected.device_type) continue;
+          if (expected.tcp_port && Number(s.port) !== Number(expected.tcp_port)) continue;
+        }
         return s;
       }
     }
     return null;
   }
 
-  function requireConnectedSession(keyOrId) {
-    const session = resolveSession(keyOrId);
-    if (!session || session.state !== 'CONNECTED' || !session.token || !session.client || !session.client.isOpen()) {
-      const err = new Error(`Device '${decodeURIComponent(keyOrId)}' is not connected or authenticated`);
+  function requireConnectedSession(keyOrId, expectedSource = null) {
+    const decoded = decodeURIComponent(keyOrId);
+    const hasHostPort = decoded.includes(':');
+    const [parsedHost, parsedPortStr] = hasHostPort ? decoded.split(':') : [null, null];
+    const parsedPort = parsedPortStr ? Number(parsedPortStr) : null;
+
+    const expected = extractExpectedIdentity(expectedSource, parsedHost, parsedPort);
+    const session = resolveSession(keyOrId, expected);
+
+    if (
+      !session ||
+      session.state !== 'CONNECTED' ||
+      !session.verified_identity ||
+      !session.token ||
+      !session.client ||
+      !session.client.isOpen()
+    ) {
+      const err = new Error(`Device '${decoded}' is not connected or authenticated`);
       err.status = 401;
       err.code = 'UNAUTHENTICATED';
       throw err;
     }
+
+    const actual = {
+      device_id: session.device_id,
+      device_type: session.device_type,
+      tcp_port: session.port,
+    };
+
+    // Enforce expected identity from request or PondStore against active session
+    const effectiveExpected = {
+      device_id: expected.device_id || (hasHostPort ? null : decoded),
+      device_type: expected.device_type,
+      tcp_port: expected.tcp_port || session.port,
+    };
+
+    if (!identityMatches(effectiveExpected, actual)) {
+      const payload = buildMismatchError(session.host, session.port, effectiveExpected, actual);
+      console.error(`[bridge] Control rejected (identity mismatch): ${payload.error}`);
+      destroySession(session, payload.error);
+      const err = new Error(payload.error);
+      err.status = 409;
+      err.code = payload.code;
+      err.payload = payload;
+      throw err;
+    }
+
     return session;
   }
 
-  function syncPondDeviceState(status) {
+  function syncPondDeviceState(status, session) {
     if (!status || !status.id) return;
     const assigned = pondStore.findDevicePond(status.id);
     if (!assigned) return;
+    // Only sync if the registered device matches this session's host, port, and type
+    if (
+      session &&
+      (assigned.device.ip_address !== session.host ||
+        Number(assigned.device.tcp_port) !== Number(session.port) ||
+        (assigned.device.type && assigned.device.type !== 'UNKNOWN' && assigned.device.type !== status.type))
+    ) {
+      return;
+    }
     const changed =
       assigned.device.last_known_on !== Boolean(status.is_on) ||
-      (status.name && assigned.device.name !== status.name) ||
-      (status.type && assigned.device.type !== status.type);
+      (status.name && assigned.device.name !== status.name);
     if (changed) {
       assigned.device.last_known_on = Boolean(status.is_on);
       if (status.name) assigned.device.name = status.name;
-      if (status.type) assigned.device.type = status.type;
       pondStore.save();
     }
   }
@@ -151,11 +351,31 @@ function createBridgeApp({ pondStorePath } = {}) {
     const raw = await session.client.sendCommand(`GET_STATUS ${session.app_id} ${session.token}`);
     const parsed = parseStatusResponse(raw);
     if (parsed) {
+      const actual = {
+        device_id: parsed.id,
+        device_type: parsed.type,
+        tcp_port: parsed.tcp_port,
+      };
+      const expected = {
+        device_id: session.device_id,
+        device_type: session.device_type,
+        tcp_port: session.port,
+      };
+      if (!identityMatches(expected, actual)) {
+        const payload = buildMismatchError(session.host, session.port, expected, actual);
+        console.error(`[bridge] GET_STATUS identity mismatch, invalidating session: ${payload.error}`);
+        destroySession(session, payload.error);
+        const err = new Error(payload.error);
+        err.status = 409;
+        err.code = payload.code;
+        err.payload = payload;
+        throw err;
+      }
       session.status = parsed;
       session.device_id = parsed.id;
       session.device_type = parsed.type;
       session.device_name = parsed.name;
-      syncPondDeviceState(parsed);
+      syncPondDeviceState(parsed, session);
     }
     return { raw, status: parsed };
   }
@@ -200,7 +420,6 @@ function createBridgeApp({ pondStorePath } = {}) {
       const host = String(body.host || body.ip_address || '127.0.0.1').trim();
       const port = Number(body.port || body.tcp_port);
       const password = String(body.password || '');
-      const expectedDeviceId = body.expected_device_id ? String(body.expected_device_id).trim() : null;
 
       if (!host || !Number.isInteger(port) || port <= 0 || port > 65535) {
         return sendJson(res, 400, { ok: false, error: 'Valid host and port are required' });
@@ -212,10 +431,11 @@ function createBridgeApp({ pondStorePath } = {}) {
         return sendJson(res, 400, { ok: false, error: 'Mật khẩu không được chứa khoảng trắng hoặc ký tự |' });
       }
 
+      const expected = extractExpectedIdentity(body, host, port);
       const key = `${host}:${port}`;
       const existing = sessions.get(key);
-      if (existing && existing.client) {
-        existing.client.close();
+      if (existing) {
+        destroySession(existing, 'Replaced by new connect attempt');
       }
 
       const client = new TcpFramedClient(host, port);
@@ -227,51 +447,61 @@ function createBridgeApp({ pondStorePath } = {}) {
         device_id: null,
         device_type: null,
         device_name: null,
+        verified_identity: false,
         app_id: appId,
         token: null,
         last_error: null,
         status: null,
         client,
       };
-      sessions.set(key, session);
-
-      client.onCloseCallback = () => {
-        if (sessions.get(key) === session) {
-          session.state = 'DISCONNECTED';
-          session.token = null;
-        }
-      };
 
       try {
         await client.connect(5000);
         session.state = 'TCP_CONNECTED';
-        if (expectedDeviceId) {
-          const infoRaw = await client.sendCommand('INFO');
-          const actualId = parseInfoDeviceId(infoRaw);
-          if (actualId && actualId !== expectedDeviceId) {
-            session.state = 'FAILED';
-            session.last_error = `Device ID mismatch: expected '${expectedDeviceId}', got '${actualId}'`;
-            client.close();
-            return sendJson(res, 409, {
-              ok: false,
-              error: `Thiết bị tại ${host}:${port} có ID '${actualId}', không khớp với '${expectedDeviceId}'.`,
-              code: 'DEVICE_ID_MISMATCH',
-              state: session.state,
-            });
-          }
+
+        // Always query INFO BEFORE AUTH and verify ID, Type, and advertised TCP Port
+        const infoRaw = await client.sendCommand('INFO');
+        const info = parseInfoResponse(infoRaw);
+        if (!info) {
+          client.close();
+          const msg = `Không thể xác minh danh tính thiết bị tại ${host}:${port} (phản hồi INFO không hợp lệ).`;
+          console.error(`[bridge] ${msg}`);
+          return sendJson(res, 502, {
+            ok: false,
+            error: msg,
+            code: 'INVALID_INFO_RESPONSE',
+            state: 'FAILED',
+          });
         }
+
+        const actual = {
+          device_id: info.id,
+          device_type: info.type,
+          tcp_port: info.tcp_port,
+        };
+
+        if (!identityMatches(expected, actual)) {
+          client.close();
+          const payload = buildMismatchError(host, port, expected, actual);
+          console.error(`[bridge] Identity mismatch on connect: ${payload.error}`);
+          return sendJson(res, 409, { ...payload, state: 'FAILED' });
+        }
+
+        session.device_id = info.id;
+        session.device_type = info.type;
+        session.device_name = info.name;
+        session.verified_identity = true;
+
         session.state = 'AUTHENTICATING';
         const authRaw = await client.sendCommand(`AUTH ${appId} ${password}`);
         const authRes = parseAuthResponse(authRaw);
         if (!authRes.ok) {
-          session.state = 'FAILED';
-          session.last_error = authRes.error;
           client.close();
           return sendJson(res, 401, {
             ok: false,
             error: authRes.error,
             code: 'AUTH_FAIL',
-            state: session.state,
+            state: 'FAILED',
           });
         }
 
@@ -279,22 +509,30 @@ function createBridgeApp({ pondStorePath } = {}) {
         session.state = 'CONNECTED';
         session.last_error = null;
 
-        try {
-          await refreshSessionStatus(session);
-        } catch (_) {
-          // status fetch best-effort on connect
-        }
+        // Only store session in map AFTER identity verification and AUTH succeed
+        sessions.set(key, session);
+        client.onCloseCallback = () => {
+          if (sessions.get(key) === session) {
+            session.state = 'DISCONNECTED';
+            session.token = null;
+            session.verified_identity = false;
+            sessions.delete(key);
+          }
+        };
+
+        await refreshSessionStatus(session);
 
         return sendJson(res, 200, { ok: true, session: serializeSession(session) });
       } catch (err) {
-        session.state = 'FAILED';
-        session.last_error = err.message;
-        client.close();
-        return sendJson(res, 502, {
+        destroySession(session, err.message);
+        if (err.payload) {
+          return sendJson(res, err.status || 409, { ...err.payload, state: 'FAILED' });
+        }
+        return sendJson(res, err.status || 502, {
           ok: false,
           error: err.message,
-          code: 'CONNECT_FAILED',
-          state: session.state,
+          code: err.code || 'CONNECT_FAILED',
+          state: 'FAILED',
         });
       }
     }
@@ -346,9 +584,14 @@ function createBridgeApp({ pondStorePath } = {}) {
         return sendJson(res, 404, { ok: false, error: 'Session not found' });
       }
 
-      const session = requireConnectedSession(keyParam);
+      const queryExpected = {
+        expected_device_id: urlObj.searchParams.get('expected_device_id') || urlObj.searchParams.get('device_id'),
+        expected_device_type: urlObj.searchParams.get('expected_device_type') || urlObj.searchParams.get('device_type'),
+        expected_tcp_port: urlObj.searchParams.get('expected_tcp_port') || urlObj.searchParams.get('tcp_port'),
+      };
 
       if (method === 'GET' && action === 'status') {
+        const session = requireConnectedSession(keyParam, queryExpected);
         const { raw, status } = await refreshSessionStatus(session);
         if (!status) {
           const parsed = parseControlResponse(raw);
@@ -358,6 +601,7 @@ function createBridgeApp({ pondStorePath } = {}) {
       }
 
       if (method === 'GET' && action === 'logs') {
+        const session = requireConnectedSession(keyParam, queryExpected);
         const countParam = urlObj.searchParams.get('count');
         const count = countParam ? Math.max(1, Math.min(32, Number(countParam) || 10)) : 10;
         const raw = await session.client.sendCommand(
@@ -371,8 +615,10 @@ function createBridgeApp({ pondStorePath } = {}) {
         return sendJson(res, 200, { ok: true, ...parsed, raw });
       }
 
+      const body = method === 'POST' ? await readJsonBody(req) : {};
+      const session = requireConnectedSession(keyParam, { ...queryExpected, ...body });
+
       if (method === 'POST' && action === 'power') {
-        const body = await readJsonBody(req);
         let stateStr;
         if (typeof body.power === 'boolean') {
           stateStr = body.power ? 'ON' : 'OFF';
@@ -394,7 +640,6 @@ function createBridgeApp({ pondStorePath } = {}) {
       }
 
       if (method === 'POST' && action === 'password') {
-        const body = await readJsonBody(req);
         const oldPass = String(body.old_password || '');
         const newPass = String(body.new_password || '');
         if (!oldPass || !newPass) {
@@ -411,7 +656,6 @@ function createBridgeApp({ pondStorePath } = {}) {
       }
 
       if (method === 'POST' && action === 'pump') {
-        const body = await readJsonBody(req);
         const v = Number(body.flow_rate_m3_per_h ?? body.v);
         const t = Number(body.duration_hours ?? body.t);
         if (!Number.isFinite(v) || !Number.isFinite(t)) {
@@ -429,7 +673,6 @@ function createBridgeApp({ pondStorePath } = {}) {
       }
 
       if (method === 'POST' && action === 'aerator') {
-        const body = await readJsonBody(req);
         const speed = Number(body.speed_rpm ?? body.c);
         const schedStr = formatAeratorSchedules(body.schedules);
         if (!Number.isFinite(speed) || !schedStr) {
@@ -447,7 +690,6 @@ function createBridgeApp({ pondStorePath } = {}) {
       }
 
       if (method === 'POST' && action === 'ph') {
-        const body = await readJsonBody(req);
         const lime = Number(body.lime_kg ?? body.wca);
         const phMin = Number(body.ph_min);
         const hasCurrent = body.current_ph !== undefined && body.current_ph !== '' && body.current_ph !== null;
@@ -468,7 +710,6 @@ function createBridgeApp({ pondStorePath } = {}) {
       }
 
       if (method === 'POST' && action === 'feed') {
-        const body = await readJsonBody(req);
         const time = String(body.time || '').trim();
         const feedKg = Number(body.feed_kg ?? body.wf);
         if (!time || !Number.isFinite(feedKg)) {
@@ -486,7 +727,6 @@ function createBridgeApp({ pondStorePath } = {}) {
       }
 
       if (method === 'POST' && action === 'feed-now') {
-        const body = await readJsonBody(req);
         const feedKg = Number(body.feed_kg ?? body.wf);
         if (!Number.isFinite(feedKg)) {
           return sendJson(res, 400, { ok: false, error: 'feed_kg is required' });
@@ -518,7 +758,16 @@ function createBridgeApp({ pondStorePath } = {}) {
     if (method === 'DELETE' && pondDevDelMatch) {
       const pondId = decodeURIComponent(pondDevDelMatch[1]);
       const deviceId = decodeURIComponent(pondDevDelMatch[2]);
+      const existing = pondStore.findDevicePond(deviceId);
+      const oldHost = existing && existing.device ? existing.device.ip_address : null;
+      const oldPort = existing && existing.device ? existing.device.tcp_port : null;
       const pond = pondStore.removeDevice(pondId, deviceId);
+      invalidateDeviceSessions({
+        host: oldHost,
+        port: oldPort,
+        deviceId,
+        reason: `Device '${deviceId}' removed from pond '${pondId}'`,
+      });
       return sendJson(res, 200, { ok: true, pond });
     }
 
@@ -534,7 +783,37 @@ function createBridgeApp({ pondStorePath } = {}) {
         return sendJson(res, 400, { ok: false, error: 'pondId is required' });
       }
       const body = await readJsonBody(req);
+      const targetId = String(body.id || '').trim();
+      const prev = targetId ? pondStore.findDevicePond(targetId) : null;
+      const prevDev = prev && prev.device ? { ...prev.device } : null;
+
       const result = pondStore.assignDevice(pondId, body);
+      const nextDev = result.pond.devices.find((d) => d.id === targetId);
+      const configChanged =
+        !prevDev ||
+        !nextDev ||
+        prevDev.ip_address !== nextDev.ip_address ||
+        Number(prevDev.tcp_port) !== Number(nextDev.tcp_port) ||
+        prevDev.type !== nextDev.type;
+
+      if (configChanged) {
+        if (prevDev) {
+          invalidateDeviceSessions({
+            host: prevDev.ip_address,
+            port: prevDev.tcp_port,
+            deviceId: prevDev.id,
+            reason: `Device '${prevDev.id}' configuration changed`,
+          });
+        }
+        if (nextDev) {
+          invalidateDeviceSessions({
+            host: nextDev.ip_address,
+            port: nextDev.tcp_port,
+            deviceId: nextDev.id,
+            reason: `Device '${nextDev.id}' added/updated in pond '${pondId}'`,
+          });
+        }
+      }
       return sendJson(res, 200, { ok: true, pond: result.pond, updated: result.updated });
     }
 
@@ -621,11 +900,15 @@ function createBridgeApp({ pondStorePath } = {}) {
         await handleApi(req, res, urlObj);
       } catch (err) {
         const status = err.status || 500;
-        sendJson(res, status, {
-          ok: false,
-          error: err.message || 'Internal Server Error',
-          code: err.code || undefined,
-        });
+        if (err.payload) {
+          sendJson(res, status, err.payload);
+        } else {
+          sendJson(res, status, {
+            ok: false,
+            error: err.message || 'Internal Server Error',
+            code: err.code || undefined,
+          });
+        }
       }
       return;
     }

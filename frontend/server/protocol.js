@@ -300,17 +300,49 @@ function discoverDevices({
   });
 }
 
-function parseInfoDeviceId(raw) {
-  if (typeof raw !== 'string') return null;
+function parseInfoResponse(raw) {
+  if (typeof raw !== 'string' || !raw.trim()) return null;
   const lines = raw.split(/\r?\n/);
-  const prefix = '  ID             : ';
+  const info = {
+    type: null,
+    id: null,
+    name: null,
+    is_on: null,
+    tcp_port: null,
+    discovery_port: null,
+  };
+
   for (const line of lines) {
-    if (line.startsWith(prefix)) {
-      const id = line.slice(prefix.length).trim();
-      return id || null;
+    if (line.startsWith('Device: ')) {
+      const rest = line.slice('Device: '.length).trim();
+      const match = rest.match(/^([A-Z0-9_]+)/);
+      if (match) info.type = match[1];
+    } else if (line.startsWith('  ID             : ')) {
+      info.id = line.slice('  ID             : '.length).trim() || null;
+    } else if (line.startsWith('  Name           : ')) {
+      info.name = line.slice('  Name           : '.length).trim() || null;
+    } else if (line.startsWith('  State          : ')) {
+      const stateStr = line.slice('  State          : '.length).trim().toUpperCase();
+      if (stateStr === 'ON') info.is_on = true;
+      else if (stateStr === 'OFF') info.is_on = false;
+    } else if (line.startsWith('  TCP Port       : ')) {
+      const p = Number(line.slice('  TCP Port       : '.length).trim());
+      if (Number.isInteger(p) && p > 0 && p <= 65535) info.tcp_port = p;
+    } else if (line.startsWith('  Discovery Port : ')) {
+      const p = Number(line.slice('  Discovery Port : '.length).trim());
+      if (Number.isInteger(p) && p > 0 && p <= 65535) info.discovery_port = p;
     }
   }
-  return null;
+
+  if (!info.id || !info.type || !info.tcp_port) {
+    return null;
+  }
+  return info;
+}
+
+function parseInfoDeviceId(raw) {
+  const parsed = parseInfoResponse(raw);
+  return parsed ? parsed.id : null;
 }
 
 function parseAuthResponse(raw) {
@@ -476,6 +508,7 @@ module.exports = {
   TcpFramedClient,
   discoverDevices,
   parseScanResponse,
+  parseInfoResponse,
   parseInfoDeviceId,
   parseAuthResponse,
   parseStatusResponse,
