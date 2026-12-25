@@ -1,0 +1,1810 @@
+/* ==========================================================================
+   AquaCare Simulator — 3D Spatial Porcelain & Deep-Ocean UI Design System
+   Owner: @designer | File: frontend/public/styles.css
+   Architecture:
+     - 100% GPU-composited animations (transform & opacity ONLY in keyframes)
+     - Sparing will-change (only active tilting/animating layers)
+     - Anti-wobble flat-lock on .card-3d:focus-within / .is-editing / .has-open-drawer
+     - Zero external dependencies; harmonizes with Tailwind palette in index.html
+     - Full prefers-reduced-motion & touch-device (@media (hover: none)) support
+   ========================================================================== */
+
+:root {
+  /* Core Aquatic Palette (harmonized with index.html Tailwind config) */
+  --aq-navy-abyss: #07121E;
+  --aq-navy: #0F1E2E;
+  --aq-navy-mid: #16293D;
+  --aq-navy-hover: #1A2E44;
+  --aq-navy-border: #23364B;
+  --aq-navy-muted: #9EACC1;
+
+  --aq-primary: #006A69;
+  --aq-primary-deep: #004A49;
+  --aq-primary-bright: #0D9488;
+  --aq-teal: #0EA5A4;
+  --aq-cyan: #22D3EE;
+  --aq-azure: #0284C7;
+  --aq-emerald: #0B815A;
+  --aq-emerald-glow: #10B981;
+  --aq-amber: #D97706;
+  --aq-amber-soft: #F59E0B;
+  --aq-coral: #CE3B3B;
+
+  /* Porcelain-Crystal Light Surfaces */
+  --aq-surface-base: #EEF4F8;
+  --aq-porcelain-top: rgba(255, 255, 255, 0.96);
+  --aq-porcelain-mid: rgba(247, 251, 254, 0.91);
+  --aq-porcelain-bot: rgba(236, 244, 249, 0.88);
+  --aq-glass-border: rgba(203, 213, 225, 0.72);
+  --aq-rim-highlight: rgba(255, 255, 255, 0.96);
+
+  /* 3D Perspective & Elevation Shadows */
+  --aq-perspective: 1050px;
+  --aq-shadow-card:
+    0 1px 2px rgba(15, 30, 46, 0.05),
+    0 8px 20px -6px rgba(15, 30, 46, 0.08),
+    0 18px 36px -14px rgba(0, 106, 105, 0.11),
+    inset 0 1px 0 var(--aq-rim-highlight),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.48);
+  --aq-shadow-card-hover:
+    0 2px 4px rgba(15, 30, 46, 0.06),
+    0 14px 28px -8px rgba(15, 30, 46, 0.12),
+    0 26px 48px -16px rgba(14, 165, 164, 0.18),
+    inset 0 1px 0 rgba(255, 255, 255, 1),
+    inset 0 0 0 1px rgba(14, 165, 164, 0.18);
+  --aq-shadow-card-focus:
+    0 2px 6px rgba(15, 30, 46, 0.06),
+    0 12px 28px -8px rgba(0, 106, 105, 0.16),
+    0 0 0 2px rgba(14, 165, 164, 0.24),
+    inset 0 1px 0 rgba(255, 255, 255, 0.98);
+  --aq-shadow-recessed:
+    inset 0 2px 5px rgba(15, 30, 46, 0.07),
+    inset 0 1px 0 rgba(15, 30, 46, 0.04),
+    0 1px 0 rgba(255, 255, 255, 0.85);
+
+  /* Motion Curves */
+  --aq-ease-spring: cubic-bezier(0.22, 1, 0.36, 1);
+  --aq-ease-bounce: cubic-bezier(0.34, 1.45, 0.64, 1);
+  --aq-ease-snappy: cubic-bezier(0.2, 0, 0, 1);
+}
+
+/* ==========================================================================
+   1. Base Canvas, Ocean-Caustic Ambient Backdrop & Scrollbars
+   ========================================================================== */
+
+[hidden] {
+  display: none !important;
+}
+
+html {
+  scroll-behavior: smooth;
+}
+
+body,
+body.app-backdrop {
+  background-color: var(--aq-surface-base);
+  background-image:
+    radial-gradient(900px circle at 14% -8%, rgba(14, 165, 164, 0.10) 0%, transparent 58%),
+    radial-gradient(760px circle at 88% 4%, rgba(56, 189, 248, 0.09) 0%, transparent 54%),
+    radial-gradient(840px circle at 54% 108%, rgba(11, 129, 90, 0.07) 0%, transparent 58%),
+    linear-gradient(180deg, #F5F9FC 0%, #ECF3F8 52%, #E8F0F6 100%);
+  background-attachment: fixed;
+  color: var(--aq-navy);
+}
+
+/* Crisp keyboard focus rings */
+:focus-visible {
+  outline: 2px solid var(--aq-teal);
+  outline-offset: 2px;
+}
+
+/* Refined thin scrollbars */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+::-webkit-scrollbar-track {
+  background: rgba(15, 30, 46, 0.04);
+  border-radius: 9999px;
+}
+::-webkit-scrollbar-thumb {
+  background: rgba(80, 95, 118, 0.28);
+  border-radius: 9999px;
+  border: 2px solid transparent;
+  background-clip: content-box;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(14, 165, 164, 0.55);
+  border: 2px solid transparent;
+  background-clip: content-box;
+}
+
+/* Frosted Porcelain Top Header Bar */
+.header-glass.header-glass {
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.90) 0%, rgba(246, 250, 253, 0.84) 100%);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  border-bottom: 1px solid rgba(203, 213, 225, 0.75);
+  box-shadow:
+    0 1px 0 rgba(255, 255, 255, 0.9) inset,
+    0 6px 22px -12px rgba(15, 30, 46, 0.14);
+}
+
+.thresh-pill.thresh-pill {
+  background: linear-gradient(180deg, #FFFFFF 0%, #EFF5FA 100%);
+  border: 1px solid rgba(203, 213, 225, 0.85);
+  box-shadow:
+    0 1px 2px rgba(15, 30, 46, 0.05),
+    inset 0 1px 0 rgba(255, 255, 255, 0.95);
+  transition: transform 150ms var(--aq-ease-spring), border-color 150ms ease, box-shadow 150ms ease;
+}
+.thresh-pill.thresh-pill:hover {
+  transform: translate3d(0, -1px, 0);
+  border-color: rgba(14, 165, 164, 0.45);
+  box-shadow:
+    0 4px 10px -4px rgba(14, 165, 164, 0.25),
+    inset 0 1px 0 rgba(255, 255, 255, 1);
+}
+
+/* ==========================================================================
+   2. 3D Sidebar & Abyssal Navigation (.sidebar-3d)
+   ========================================================================== */
+
+.sidebar-3d.sidebar-3d {
+  position: relative;
+  background:
+    radial-gradient(420px circle at 15% 0%, rgba(14, 165, 164, 0.18) 0%, transparent 62%),
+    radial-gradient(320px circle at 90% 95%, rgba(2, 132, 199, 0.14) 0%, transparent 60%),
+    linear-gradient(180deg, #091522 0%, #0F1E2E 42%, #0B1928 100%);
+  border-right: 1px solid rgba(148, 226, 232, 0.12);
+  box-shadow:
+    inset -1px 0 0 rgba(255, 255, 255, 0.06),
+    inset 1px 0 0 rgba(14, 165, 164, 0.08),
+    8px 0 32px -12px rgba(5, 14, 24, 0.46);
+}
+
+.brand-emblem-3d.brand-emblem-3d {
+  position: relative;
+  border-radius: 11px;
+  background: linear-gradient(145deg, rgba(14, 165, 164, 0.28) 0%, rgba(0, 106, 105, 0.14) 100%);
+  border: 1px solid rgba(34, 211, 238, 0.36);
+  box-shadow:
+    0 6px 16px -4px rgba(14, 165, 164, 0.38),
+    inset 0 1px 1px rgba(255, 255, 255, 0.32),
+    inset 0 -2px 4px rgba(4, 16, 28, 0.35);
+}
+
+.sidebar-appid-chip.sidebar-appid-chip {
+  background: rgba(7, 18, 30, 0.62);
+  border: 1px solid rgba(148, 226, 232, 0.14);
+  box-shadow: inset 0 2px 5px rgba(0, 0, 0, 0.36), 0 1px 0 rgba(255, 255, 255, 0.05);
+}
+
+/* Pond navigation items (supports both .pond-nav-pill and existing .pond-nav-btn) */
+.pond-nav-pill.pond-nav-pill,
+.sidebar-3d .pond-nav-btn {
+  position: relative;
+  overflow: hidden;
+  border-radius: 11px;
+  border: 1px solid transparent;
+  background: rgba(255, 255, 255, 0.02);
+  transition:
+    transform 180ms var(--aq-ease-spring),
+    background-color 160ms ease,
+    border-color 160ms ease,
+    box-shadow 180ms ease;
+}
+
+.pond-nav-pill.pond-nav-pill::before,
+.sidebar-3d .pond-nav-btn::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 18%;
+  bottom: 18%;
+  width: 3px;
+  border-radius: 0 4px 4px 0;
+  background: linear-gradient(180deg, #22D3EE 0%, #0EA5A4 100%);
+  box-shadow: 0 0 10px rgba(34, 211, 238, 0.85);
+  opacity: 0;
+  transform: scaleY(0.35);
+  transition: transform 220ms var(--aq-ease-spring), opacity 180ms ease;
+}
+
+.pond-nav-pill.pond-nav-pill:hover,
+.sidebar-3d .pond-nav-btn:hover {
+  transform: translate3d(4px, 0, 0);
+  background: rgba(26, 46, 68, 0.85);
+  border-color: rgba(148, 226, 232, 0.16);
+}
+
+.pond-nav-pill.is-active,
+.sidebar-3d .pond-nav-btn.is-active {
+  background: linear-gradient(135deg, rgba(14, 165, 164, 0.22) 0%, rgba(16, 42, 66, 0.92) 100%);
+  border-color: rgba(34, 211, 238, 0.44);
+  box-shadow:
+    0 8px 20px -8px rgba(14, 165, 164, 0.42),
+    inset 0 1px 0 rgba(255, 255, 255, 0.16);
+  transform: translate3d(2px, 0, 0);
+}
+
+.pond-nav-pill.is-active::before,
+.sidebar-3d .pond-nav-btn.is-active::before {
+  opacity: 1;
+  transform: scaleY(1);
+}
+
+/* Bottom Sidebar Utility Buttons */
+.sidebar-nav-item.sidebar-nav-item {
+  border-radius: 10px;
+  border: 1px solid transparent;
+  transition:
+    transform 170ms var(--aq-ease-spring),
+    background-color 150ms ease,
+    border-color 150ms ease,
+    color 150ms ease;
+}
+
+.sidebar-nav-item.sidebar-nav-item:hover {
+  transform: translate3d(4px, 0, 0);
+  background: rgba(26, 46, 68, 0.82);
+  border-color: rgba(148, 226, 232, 0.14);
+}
+
+.sidebar-nav-item.is-active {
+  background: linear-gradient(135deg, rgba(14, 165, 164, 0.20) 0%, rgba(26, 46, 68, 0.90) 100%);
+  border-color: rgba(34, 211, 238, 0.40);
+  color: #F4F7FA;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14);
+}
+
+/* Glowing 3D Status Orb */
+.status-orb {
+  position: relative;
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 9999px;
+  flex-shrink: 0;
+  box-shadow: inset 0 1px 2px rgba(255, 255, 255, 0.65);
+}
+
+.status-orb::after {
+  content: "";
+  position: absolute;
+  inset: -3px;
+  border-radius: inherit;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.status-orb--ok {
+  background: radial-gradient(circle at 32% 30%, #6EE7B7 0%, #10B981 55%, #047857 100%);
+  box-shadow: 0 0 10px rgba(16, 185, 129, 0.8), inset 0 1px 2px rgba(255, 255, 255, 0.7);
+}
+.status-orb--ok::after {
+  border: 1.5px solid rgba(52, 211, 153, 0.65);
+  animation: aq-orb-ping 2.6s var(--aq-ease-spring) infinite;
+}
+
+.status-orb--warn {
+  background: radial-gradient(circle at 32% 30%, #FDE68A 0%, #F59E0B 55%, #B45309 100%);
+  box-shadow: 0 0 11px rgba(245, 158, 11, 0.85), inset 0 1px 2px rgba(255, 255, 255, 0.75);
+}
+.status-orb--warn::after {
+  border: 1.5px solid rgba(251, 191, 36, 0.75);
+  animation: aq-orb-ping 1.6s var(--aq-ease-spring) infinite;
+}
+
+.status-orb--error {
+  background: radial-gradient(circle at 32% 30%, #FCA5A5 0%, #EF4444 55%, #B91C1C 100%);
+  box-shadow: 0 0 10px rgba(239, 68, 68, 0.8), inset 0 1px 2px rgba(255, 255, 255, 0.65);
+}
+
+.status-orb--idle {
+  background: radial-gradient(circle at 32% 30%, #CBD5E1 0%, #94A3B8 60%, #64748B 100%);
+  box-shadow: inset 0 1px 1px rgba(255, 255, 255, 0.55);
+}
+
+/* ==========================================================================
+   3. 3D Spatial Interactive Cards (.card-3d)
+      Reads: --rx, --ry, --gx, --gy (set via rAF mouse handler in app.js)
+      Auto-flattens cleanly when :focus-within / .is-editing / .has-open-drawer
+   ========================================================================== */
+
+.card-3d.card-3d {
+  --rx: 0deg;
+  --ry: 0deg;
+  --gx: 50%;
+  --gy: 50%;
+  --lift: 0px;
+
+  position: relative;
+  overflow: hidden;
+  border-radius: 16px;
+  background: linear-gradient(
+    155deg,
+    var(--aq-porcelain-top) 0%,
+    var(--aq-porcelain-mid) 56%,
+    var(--aq-porcelain-bot) 100%
+  );
+  border: 1px solid var(--aq-glass-border);
+  box-shadow: var(--aq-shadow-card);
+  transform: perspective(var(--aq-perspective)) rotateX(var(--rx)) rotateY(var(--ry)) translate3d(0, var(--lift), 0);
+  transform-origin: center center;
+  transition:
+    transform 320ms var(--aq-ease-spring),
+    box-shadow 220ms var(--aq-ease-snappy),
+    border-color 200ms ease;
+}
+
+/* Dynamic moving specular sheen layer (follows --gx / --gy) */
+.card-3d.card-3d::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: radial-gradient(
+    420px circle at var(--gx) var(--gy),
+    rgba(255, 255, 255, 0.68) 0%,
+    rgba(14, 165, 164, 0.08) 34%,
+    transparent 68%
+  );
+  opacity: 0;
+  pointer-events: none;
+  z-index: 2;
+  transition: opacity 220ms ease;
+}
+
+/* Top-edge prismatic specular rim highlight */
+.card-3d.card-3d::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 12%;
+  right: 12%;
+  height: 2px;
+  border-radius: 0 0 9999px 9999px;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(255, 255, 255, 0.95) 28%,
+    rgba(14, 165, 164, 0.42) 50%,
+    rgba(255, 255, 255, 0.95) 72%,
+    transparent 100%
+  );
+  opacity: 0.65;
+  pointer-events: none;
+  z-index: 3;
+  transition: opacity 200ms ease, transform 240ms var(--aq-ease-spring);
+}
+
+.card-3d.card-3d:hover {
+  --lift: -3px;
+  border-color: rgba(14, 165, 164, 0.36);
+  box-shadow: var(--aq-shadow-card-hover);
+}
+
+.card-3d.card-3d:hover::before {
+  opacity: 1;
+}
+
+.card-3d.card-3d:hover::after {
+  opacity: 1;
+  transform: scaleX(1.08);
+}
+
+/* Fast 1:1 tracking while pointer moves across card */
+.card-3d.card-3d.is-tilting {
+  will-change: transform;
+  transition:
+    transform 65ms linear,
+    box-shadow 200ms ease,
+    border-color 180ms ease;
+}
+
+/* Live energized card accent when device is connected & ON */
+.card-3d.card-3d.is-device-on {
+  border-color: rgba(11, 129, 90, 0.34);
+}
+.card-3d.card-3d.is-device-on::after {
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(16, 185, 129, 0.65) 28%,
+    rgba(34, 211, 238, 0.78) 50%,
+    rgba(16, 185, 129, 0.65) 72%,
+    transparent 100%
+  );
+  opacity: 0.92;
+}
+
+/* CRITICAL ANTI-WOBBLE FLAT LOCK:
+   Immediately flattens tilt whenever user focuses an input, opens a drawer,
+   or has unsaved edits — typing stays 100% crisp, sharp & rock-solid. */
+.card-3d.card-3d:focus-within,
+.card-3d.card-3d:focus-within:hover,
+.card-3d.card-3d.is-editing,
+.card-3d.card-3d.is-editing:hover,
+.card-3d.card-3d.has-open-drawer,
+.card-3d.card-3d.has-open-drawer:hover,
+.card-3d.card-3d.has-dirty-draft,
+.card-3d.card-3d.has-dirty-draft:hover {
+  --rx: 0deg !important;
+  --ry: 0deg !important;
+  --lift: 0px !important;
+  transform: perspective(var(--aq-perspective)) rotateX(0deg) rotateY(0deg) translate3d(0, 0, 0) !important;
+  will-change: auto !important;
+  border-color: rgba(14, 165, 164, 0.48);
+  box-shadow: var(--aq-shadow-card-focus);
+}
+
+.card-3d.card-3d:focus-within::before,
+.card-3d.card-3d.is-editing::before,
+.card-3d.card-3d.has-open-drawer::before,
+.card-3d.card-3d.has-dirty-draft::before {
+  opacity: 0 !important;
+}
+
+/* Spotlight pulse when selected from 3D Pond Digital Twin canvas */
+.card-3d.card-3d.is-highlighted {
+  animation: aq-card-spotlight 1.35s var(--aq-ease-spring);
+  border-color: rgba(14, 165, 164, 0.78);
+  box-shadow:
+    0 0 0 3px rgba(14, 165, 164, 0.28),
+    0 20px 44px -12px rgba(14, 165, 164, 0.36),
+    inset 0 1px 0 rgba(255, 255, 255, 1);
+}
+
+/* Recessed inner porcelain-frost telemetry container inside device cards */
+.card-3d-subpanel.card-3d-subpanel {
+  border-radius: 12px;
+  background: linear-gradient(180deg, rgba(236, 243, 249, 0.85) 0%, rgba(245, 249, 252, 0.92) 100%);
+  border: 1px solid rgba(203, 213, 225, 0.68);
+  box-shadow: var(--aq-shadow-recessed);
+}
+
+/* ==========================================================================
+   4. 3D Pond Digital Twin Stage (.pond3d-stage & Floating Glass HUD)
+   ========================================================================== */
+
+.pond3d-card.pond3d-card {
+  position: relative;
+  border-radius: 20px;
+  background: linear-gradient(160deg, rgba(255, 255, 255, 0.94) 0%, rgba(241, 248, 252, 0.92) 100%);
+  border: 1px solid rgba(186, 211, 226, 0.75);
+  box-shadow:
+    0 2px 4px rgba(15, 30, 46, 0.05),
+    0 16px 36px -14px rgba(8, 30, 52, 0.18),
+    inset 0 1px 0 rgba(255, 255, 255, 0.98);
+  overflow: hidden;
+}
+
+.pond3d-stage.pond3d-stage {
+  position: relative;
+  width: 100%;
+  height: 400px;
+  overflow: hidden;
+  border-radius: 16px;
+  background:
+    radial-gradient(ellipse 75% 58% at 50% 18%, rgba(22, 114, 148, 0.44) 0%, transparent 72%),
+    radial-gradient(ellipse 65% 45% at 50% 96%, rgba(14, 165, 164, 0.24) 0%, transparent 70%),
+    linear-gradient(180deg, #071928 0%, #0A2438 48%, #061422 100%);
+  border: 1px solid rgba(125, 211, 252, 0.24);
+  box-shadow:
+    inset 0 2px 14px rgba(0, 0, 0, 0.52),
+    inset 0 1px 0 rgba(186, 230, 253, 0.24),
+    inset 0 -1px 0 rgba(14, 165, 164, 0.22),
+    0 20px 44px -18px rgba(5, 22, 38, 0.56),
+    0 0 38px -14px rgba(14, 165, 164, 0.30);
+  transition: height 280ms var(--aq-ease-spring), opacity 220ms ease;
+}
+
+/* Subtle underwater ambient caustic reflection glow along bottom rim */
+.pond3d-stage.pond3d-stage::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background:
+    radial-gradient(520px circle at 24% 88%, rgba(34, 211, 238, 0.13) 0%, transparent 60%),
+    radial-gradient(480px circle at 78% 82%, rgba(16, 185, 129, 0.10) 0%, transparent 58%);
+  pointer-events: none;
+  z-index: 1;
+}
+
+/* Recessed top optical glass bevel highlight */
+.pond3d-stage.pond3d-stage::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.18),
+    inset 0 0 32px rgba(4, 15, 26, 0.45);
+  pointer-events: none;
+  z-index: 4;
+}
+
+.pond3d-stage.is-collapsed {
+  height: 0 !important;
+  border-width: 0;
+  opacity: 0;
+  pointer-events: none;
+}
+
+#pond3d-canvas,
+.pond3d-canvas {
+  position: relative;
+  z-index: 2;
+  width: 100%;
+  height: 100%;
+  display: block;
+  touch-action: none;
+  cursor: grab;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+#pond3d-canvas:active,
+.pond3d-canvas:active {
+  cursor: grabbing;
+}
+
+/* Floating HUD Corner Slots (pass pointer events through to canvas) */
+.pond3d-hud-top-left,
+.pond3d-hud-top-right,
+.pond3d-hud-bottom-left,
+.pond3d-hud-bottom-right {
+  position: absolute;
+  z-index: 5;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  pointer-events: none;
+}
+
+.pond3d-hud-top-left { top: 14px; left: 14px; max-width: calc(100% - 28px); }
+.pond3d-hud-top-right { top: 14px; right: 14px; justify-content: flex-end; }
+.pond3d-hud-bottom-left { bottom: 14px; left: 14px; max-width: calc(100% - 28px); }
+.pond3d-hud-bottom-right { bottom: 14px; right: 14px; justify-content: flex-end; }
+
+/* Floating Dark-Ocean Glass Pill */
+.pond3d-hud-pill {
+  pointer-events: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border-radius: 9999px;
+  background: rgba(7, 20, 34, 0.66);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border: 1px solid rgba(148, 226, 232, 0.24);
+  color: #E6F6FA;
+  box-shadow:
+    0 8px 20px -6px rgba(0, 0, 0, 0.45),
+    inset 0 1px 0 rgba(255, 255, 255, 0.14);
+}
+
+/* Segmented Camera Preset Deck */
+.pond3d-cam-group {
+  pointer-events: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 4px;
+  border-radius: 9999px;
+  background: rgba(6, 18, 30, 0.72);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  border: 1px solid rgba(148, 226, 232, 0.24);
+  box-shadow:
+    0 10px 24px -8px rgba(0, 0, 0, 0.52),
+    inset 0 1px 0 rgba(255, 255, 255, 0.14);
+}
+
+.pond3d-cam-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 11px;
+  border-radius: 9999px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: #B9D4E4;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.2;
+  cursor: pointer;
+  white-space: nowrap;
+  transition:
+    transform 80ms var(--aq-ease-snappy),
+    background-color 160ms ease,
+    color 160ms ease,
+    border-color 160ms ease,
+    box-shadow 180ms ease;
+}
+
+.pond3d-cam-btn:hover {
+  color: #FFFFFF;
+  background: rgba(255, 255, 255, 0.09);
+}
+
+.pond3d-cam-btn:active {
+  transform: scale(0.95);
+}
+
+.pond3d-cam-btn.is-active {
+  background: linear-gradient(135deg, #0EA5A4 0%, #0284C7 100%);
+  color: #FFFFFF;
+  border-color: rgba(186, 230, 253, 0.45);
+  box-shadow:
+    0 4px 14px -2px rgba(14, 165, 164, 0.65),
+    inset 0 1px 0 rgba(255, 255, 255, 0.35);
+}
+
+/* Live Telemetry Floating Chips inside 3D Stage */
+.pond3d-chip {
+  pointer-events: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 11px;
+  border-radius: 9999px;
+  background: rgba(7, 21, 35, 0.68);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border: 1px solid rgba(148, 226, 232, 0.22);
+  color: #E2F3F9;
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  box-shadow:
+    0 6px 16px -6px rgba(0, 0, 0, 0.44),
+    inset 0 1px 0 rgba(255, 255, 255, 0.12);
+}
+
+.pond3d-chip--ok {
+  border-color: rgba(52, 211, 153, 0.42);
+  background: rgba(5, 42, 34, 0.72);
+  color: #A7F3D0;
+}
+
+.pond3d-chip--warn {
+  border-color: rgba(251, 191, 36, 0.48);
+  background: rgba(56, 34, 6, 0.76);
+  color: #FDE68A;
+}
+
+.pond3d-chip--info {
+  border-color: rgba(56, 189, 248, 0.42);
+  background: rgba(8, 32, 52, 0.74);
+  color: #BAE6FD;
+}
+
+.pond3d-chip--live::before {
+  content: "";
+  width: 7px;
+  height: 7px;
+  border-radius: 9999px;
+  background: #34D399;
+  box-shadow: 0 0 8px #34D399;
+  animation: aq-pulse-opacity 1.8s ease-in-out infinite;
+}
+
+.pond3d-hint {
+  pointer-events: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 9999px;
+  background: rgba(6, 17, 29, 0.56);
+  border: 1px solid rgba(148, 226, 232, 0.14);
+  color: rgba(186, 216, 234, 0.85);
+  font-size: 11px;
+  font-weight: 500;
+}
+
+@media (max-width: 640px) {
+  .pond3d-stage.pond3d-stage {
+    height: 320px;
+  }
+  .pond3d-cam-btn {
+    padding: 5px 8px;
+    font-size: 11px;
+  }
+}
+
+/* ==========================================================================
+   5. 3D Liquid-Wave KPI Cards (.kpi-3d, .kpi-icon-3d, .liquid-bar, .value-pop)
+   ========================================================================== */
+
+.kpi-3d.kpi-3d {
+  --kpi-accent: rgba(14, 165, 164, 0.24);
+  background:
+    radial-gradient(240px circle at 92% 10%, var(--kpi-accent) 0%, transparent 66%),
+    linear-gradient(155deg, rgba(255, 255, 255, 0.97) 0%, rgba(244, 250, 253, 0.92) 100%);
+}
+
+.kpi-3d--salinity.kpi-3d--salinity { --kpi-accent: rgba(14, 165, 164, 0.15); }
+.kpi-3d--oxygen.kpi-3d--oxygen     { --kpi-accent: rgba(16, 185, 129, 0.15); }
+.kpi-3d--ph.kpi-3d--ph             { --kpi-accent: rgba(2, 132, 199, 0.15); }
+.kpi-3d--warn.kpi-3d--warn {
+  --kpi-accent: rgba(245, 158, 11, 0.22);
+  border-color: rgba(245, 158, 11, 0.42);
+}
+
+/* Floating 3D Specular Icon Badge */
+.kpi-icon-3d {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 11px;
+  background: linear-gradient(145deg, #FFFFFF 0%, #E2F4F4 100%);
+  border: 1px solid rgba(14, 165, 164, 0.28);
+  color: var(--aq-primary);
+  box-shadow:
+    0 5px 12px -4px rgba(0, 106, 105, 0.26),
+    inset 0 1px 1px rgba(255, 255, 255, 0.98),
+    inset 0 -2px 3px rgba(0, 106, 105, 0.08);
+  transition: transform 220ms var(--aq-ease-spring), box-shadow 220ms ease;
+}
+
+.kpi-3d:hover .kpi-icon-3d {
+  transform: translate3d(0, -2px, 0) scale(1.04);
+  box-shadow:
+    0 9px 18px -5px rgba(14, 165, 164, 0.36),
+    inset 0 1px 1px rgba(255, 255, 255, 1);
+}
+
+.kpi-icon-3d--oxygen {
+  background: linear-gradient(145deg, #FFFFFF 0%, #DCFCE7 100%);
+  border-color: rgba(11, 129, 90, 0.28);
+  color: var(--aq-emerald);
+}
+
+.kpi-icon-3d--ph {
+  background: linear-gradient(145deg, #FFFFFF 0%, #E0F2FE 100%);
+  border-color: rgba(2, 132, 199, 0.28);
+  color: var(--aq-azure);
+}
+
+/* Recessed 3D Liquid Channel Track */
+.liquid-bar-track.liquid-bar-track {
+  position: relative;
+  width: 100%;
+  height: 11px;
+  border-radius: 9999px;
+  background: linear-gradient(180deg, #D9E4EE 0%, #EBF2F7 100%);
+  box-shadow:
+    inset 0 2px 4px rgba(15, 30, 46, 0.16),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.9),
+    0 1px 0 rgba(255, 255, 255, 0.85);
+  overflow: hidden;
+}
+
+/* Animated Shimmering Liquid Wave Fill Bar */
+.liquid-bar.liquid-bar,
+.liquid-bar-fill.liquid-bar-fill {
+  position: relative;
+  height: 100%;
+  min-width: 0;
+  border-radius: 9999px;
+  overflow: hidden;
+  background: linear-gradient(90deg, #006A69 0%, #0EA5A4 55%, #38BDF8 100%);
+  box-shadow:
+    inset 0 2px 3px rgba(255, 255, 255, 0.45),
+    inset 0 -1px 2px rgba(0, 55, 54, 0.28),
+    0 0 12px rgba(14, 165, 164, 0.36);
+  transition: width 460ms var(--aq-ease-spring);
+}
+
+/* Flowing caustic highlight sheen (strictly GPU transform) */
+.liquid-bar.liquid-bar::before,
+.liquid-bar-fill.liquid-bar-fill::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  width: 180%;
+  background: linear-gradient(
+    105deg,
+    transparent 20%,
+    rgba(255, 255, 255, 0.38) 38%,
+    rgba(255, 255, 255, 0.12) 48%,
+    transparent 64%
+  );
+  transform: translate3d(-55%, 0, 0);
+  animation: aq-liquid-shimmer 2.8s linear infinite;
+  pointer-events: none;
+}
+
+/* Gentle rolling wave crest at the leading meniscus edge */
+.liquid-bar.liquid-bar::after,
+.liquid-bar-fill.liquid-bar-fill::after {
+  content: "";
+  position: absolute;
+  top: -70%;
+  right: -7px;
+  width: 18px;
+  height: 240%;
+  border-radius: 42% 48% 44% 46%;
+  background: rgba(255, 255, 255, 0.34);
+  animation: aq-wave-crest 2.6s linear infinite;
+  pointer-events: none;
+}
+
+.liquid-bar--salinity.liquid-bar--salinity {
+  background: linear-gradient(90deg, #006A69 0%, #0EA5A4 55%, #22D3EE 100%);
+  box-shadow: inset 0 2px 3px rgba(255, 255, 255, 0.45), 0 0 12px rgba(14, 165, 164, 0.38);
+}
+
+.liquid-bar--oxygen.liquid-bar--oxygen {
+  background: linear-gradient(90deg, #047857 0%, #10B981 55%, #34D399 100%);
+  box-shadow: inset 0 2px 3px rgba(255, 255, 255, 0.45), 0 0 12px rgba(16, 185, 129, 0.38);
+}
+
+.liquid-bar--ph.liquid-bar--ph {
+  background: linear-gradient(90deg, #0369A1 0%, #0EA5A4 58%, #2DD4BF 100%);
+  box-shadow: inset 0 2px 3px rgba(255, 255, 255, 0.45), 0 0 12px rgba(2, 132, 199, 0.36);
+}
+
+.liquid-bar--warn.liquid-bar--warn {
+  background: linear-gradient(90deg, #B45309 0%, #F59E0B 55%, #FCD34D 100%);
+  box-shadow: inset 0 2px 3px rgba(255, 255, 255, 0.48), 0 0 12px rgba(245, 158, 11, 0.42);
+}
+
+.liquid-bar[style*="width: 0%"],
+.liquid-bar[style*="width:0%"],
+.liquid-bar-fill[style*="width: 0%"],
+.liquid-bar-fill[style*="width:0%"] {
+  box-shadow: none;
+}
+
+/* Smooth Value-Change Pulse Micro-Animation */
+.value-pop {
+  display: inline-block;
+  transform-origin: left center;
+  animation: aq-value-pop 340ms var(--aq-ease-spring);
+}
+
+/* ==========================================================================
+   6. Tactile 3D Hardware Controls (.btn-3d, .switch-3d, Animated Device Icons)
+   ========================================================================== */
+
+/* Porcelain 3D Push Button (<80ms tactile click feel) */
+.btn-3d.btn-3d {
+  position: relative;
+  overflow: hidden;
+  border-radius: 10px;
+  background: linear-gradient(180deg, #FFFFFF 0%, #F0F5F9 100%);
+  border: 1px solid rgba(190, 204, 219, 0.92);
+  color: var(--aq-navy);
+  box-shadow:
+    0 3px 0 #CBD5E1,
+    0 5px 12px -3px rgba(15, 30, 46, 0.14),
+    inset 0 1px 0 rgba(255, 255, 255, 0.98);
+  transform: translate3d(0, 0, 0);
+  transition:
+    transform 70ms var(--aq-ease-snappy),
+    box-shadow 110ms ease,
+    border-color 140ms ease,
+    background-color 140ms ease;
+}
+
+.btn-3d.btn-3d:hover:not(:disabled) {
+  transform: translate3d(0, -1px, 0);
+  border-color: rgba(14, 165, 164, 0.48);
+  box-shadow:
+    0 4px 0 #BFD0DF,
+    0 9px 18px -5px rgba(14, 165, 164, 0.22),
+    inset 0 1px 0 rgba(255, 255, 255, 1);
+}
+
+.btn-3d.btn-3d:active:not(:disabled) {
+  transform: translate3d(0, 2px, 0);
+  box-shadow:
+    0 1px 0 #CBD5E1,
+    0 2px 4px -1px rgba(15, 30, 46, 0.12),
+    inset 0 1px 2px rgba(15, 30, 46, 0.08);
+}
+
+/* Primary Marine-Teal 3D Push Button with Specular Sheen Sweep */
+.btn-3d-primary.btn-3d-primary {
+  position: relative;
+  overflow: hidden;
+  border-radius: 10px;
+  background: linear-gradient(180deg, #0D9488 0%, #006A69 100%);
+  border: 1px solid rgba(0, 82, 81, 0.85);
+  color: #FFFFFF;
+  box-shadow:
+    0 3px 0 #004645,
+    0 8px 18px -4px rgba(0, 106, 105, 0.44),
+    inset 0 1px 0 rgba(255, 255, 255, 0.34);
+  transform: translate3d(0, 0, 0);
+  transition:
+    transform 70ms var(--aq-ease-snappy),
+    box-shadow 110ms ease,
+    filter 140ms ease;
+}
+
+.btn-3d-primary.btn-3d-primary::after {
+  content: "";
+  position: absolute;
+  top: -20%;
+  left: -75%;
+  width: 55%;
+  height: 140%;
+  background: linear-gradient(
+    105deg,
+    transparent 15%,
+    rgba(255, 255, 255, 0.34) 50%,
+    transparent 85%
+  );
+  transform: translate3d(0, 0, 0) skewX(-18deg);
+  transition: transform 420ms var(--aq-ease-spring);
+  pointer-events: none;
+}
+
+.btn-3d-primary.btn-3d-primary:hover:not(:disabled) {
+  transform: translate3d(0, -1px, 0);
+  filter: brightness(1.05);
+  box-shadow:
+    0 4px 0 #004645,
+    0 12px 24px -5px rgba(14, 165, 164, 0.48),
+    inset 0 1px 0 rgba(255, 255, 255, 0.42);
+}
+
+.btn-3d-primary.btn-3d-primary:hover:not(:disabled)::after {
+  transform: translate3d(320%, 0, 0) skewX(-18deg);
+}
+
+.btn-3d-primary.btn-3d-primary:active:not(:disabled) {
+  transform: translate3d(0, 2px, 0);
+  filter: brightness(0.97);
+  box-shadow:
+    0 1px 0 #004645,
+    0 2px 6px -1px rgba(0, 106, 105, 0.35),
+    inset 0 1px 3px rgba(0, 35, 34, 0.3);
+}
+
+/* Danger 3D Tactile Button */
+.btn-3d-danger.btn-3d-danger {
+  position: relative;
+  border-radius: 10px;
+  background: linear-gradient(180deg, #FEF2F2 0%, #FEE2E2 100%);
+  border: 1px solid rgba(206, 59, 59, 0.38);
+  color: #991B1B;
+  box-shadow:
+    0 3px 0 rgba(206, 59, 59, 0.28),
+    0 4px 10px -3px rgba(206, 59, 59, 0.16),
+    inset 0 1px 0 rgba(255, 255, 255, 0.9);
+  transition: transform 70ms var(--aq-ease-snappy), box-shadow 110ms ease, background 140ms ease, color 140ms ease;
+}
+
+.btn-3d-danger.btn-3d-danger:hover:not(:disabled) {
+  background: linear-gradient(180deg, #DC2626 0%, #B91C1C 100%);
+  color: #FFFFFF;
+  border-color: #991B1B;
+  transform: translate3d(0, -1px, 0);
+  box-shadow:
+    0 4px 0 #7F1D1D,
+    0 10px 20px -6px rgba(206, 59, 59, 0.45),
+    inset 0 1px 0 rgba(255, 255, 255, 0.3);
+}
+
+.btn-3d-danger.btn-3d-danger:active:not(:disabled) {
+  transform: translate3d(0, 2px, 0);
+  box-shadow: 0 1px 0 #7F1D1D;
+}
+
+/* Compact 3D Square Icon Button (header/card action bar) */
+.btn-3d-icon.btn-3d-icon {
+  border-radius: 9px;
+  background: linear-gradient(180deg, #FFFFFF 0%, #EDF3F8 100%);
+  border: 1px solid rgba(203, 213, 225, 0.8);
+  box-shadow:
+    0 2px 0 rgba(186, 200, 216, 0.85),
+    0 3px 6px -2px rgba(15, 30, 46, 0.10),
+    inset 0 1px 0 rgba(255, 255, 255, 0.95);
+  transition:
+    transform 70ms var(--aq-ease-snappy),
+    box-shadow 110ms ease,
+    border-color 140ms ease,
+    color 140ms ease,
+    background 140ms ease;
+}
+
+.btn-3d-icon.btn-3d-icon:hover:not(:disabled) {
+  transform: translate3d(0, -1px, 0);
+  border-color: rgba(14, 165, 164, 0.45);
+  box-shadow:
+    0 3px 0 rgba(14, 165, 164, 0.25),
+    0 6px 12px -4px rgba(14, 165, 164, 0.22),
+    inset 0 1px 0 rgba(255, 255, 255, 1);
+}
+
+.btn-3d-icon.btn-3d-icon:active:not(:disabled) {
+  transform: translate3d(0, 1.5px, 0) scale(0.95);
+  box-shadow: 0 0 0 transparent, inset 0 1px 2px rgba(15, 30, 46, 0.12);
+}
+
+/* Dark Sidebar 3D Button */
+.btn-3d-dark.btn-3d-dark {
+  border-radius: 9px;
+  background: linear-gradient(180deg, #1E354E 0%, #15273B 100%);
+  border: 1px solid rgba(34, 211, 238, 0.42);
+  color: #F4F7FA;
+  box-shadow:
+    0 2px 0 #07111C,
+    0 6px 14px -4px rgba(0, 0, 0, 0.42),
+    inset 0 1px 0 rgba(255, 255, 255, 0.16);
+  transition: transform 70ms var(--aq-ease-snappy), box-shadow 120ms ease, background 150ms ease;
+}
+.btn-3d-dark.btn-3d-dark:hover:not(:disabled) {
+  background: linear-gradient(180deg, #0D9488 0%, #006A69 100%);
+  transform: translate3d(0, -1px, 0);
+  box-shadow:
+    0 3px 0 #004241,
+    0 8px 18px -4px rgba(14, 165, 164, 0.45),
+    inset 0 1px 0 rgba(255, 255, 255, 0.28);
+}
+.btn-3d-dark.btn-3d-dark:active:not(:disabled) {
+  transform: translate3d(0, 1.5px, 0);
+  box-shadow: 0 1px 0 #07111C;
+}
+
+.btn-3d:disabled,
+.btn-3d-primary:disabled,
+.btn-3d-danger:disabled,
+.btn-3d-icon:disabled,
+.btn-3d-dark:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+  transform: none !important;
+  filter: saturate(0.7);
+}
+
+/* Physical 3D Toggle Switch (.switch-3d)
+   Works with aria-checked="true" OR .is-on, and inner .switch-3d-thumb OR > span */
+.switch-3d.switch-3d {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  width: 50px;
+  height: 28px;
+  padding: 3px;
+  border-radius: 9999px;
+  border: 1px solid rgba(148, 163, 184, 0.65);
+  background: linear-gradient(180deg, #C7D3DF 0%, #DCE5EE 100%);
+  box-shadow:
+    inset 0 2px 5px rgba(15, 30, 46, 0.24),
+    inset 0 -1px 1px rgba(255, 255, 255, 0.85),
+    0 1px 2px rgba(15, 30, 46, 0.08);
+  cursor: pointer;
+  flex-shrink: 0;
+  transition:
+    background 200ms var(--aq-ease-snappy),
+    border-color 200ms ease,
+    box-shadow 220ms ease;
+}
+
+.switch-3d.switch-3d:hover {
+  border-color: rgba(14, 165, 164, 0.55);
+}
+
+.switch-3d.switch-3d[aria-checked="true"],
+.switch-3d.is-on {
+  border-color: rgba(5, 150, 105, 0.8);
+  background: linear-gradient(180deg, #059669 0%, #10B981 100%);
+  box-shadow:
+    inset 0 2px 4px rgba(0, 56, 36, 0.34),
+    inset 0 -1px 1px rgba(167, 243, 208, 0.35),
+    0 0 0 3px rgba(16, 185, 129, 0.18),
+    0 5px 14px -3px rgba(11, 129, 90, 0.56);
+}
+
+/* Glossy Domed 3D Thumb */
+.switch-3d > span,
+.switch-3d .switch-3d-thumb {
+  pointer-events: none;
+  display: block;
+  width: 20px;
+  height: 20px;
+  border-radius: 9999px;
+  background: radial-gradient(circle at 34% 28%, #FFFFFF 0%, #F4F8FB 62%, #D7E2EC 100%);
+  border: 1px solid rgba(255, 255, 255, 0.95);
+  box-shadow:
+    0 2px 5px rgba(15, 30, 46, 0.30),
+    0 1px 1px rgba(15, 30, 46, 0.14),
+    inset 0 1px 2px rgba(255, 255, 255, 1);
+  transform: translate3d(0, 0, 0);
+  will-change: transform;
+  transition: transform 220ms var(--aq-ease-bounce);
+}
+
+.switch-3d[aria-checked="true"] > span,
+.switch-3d.is-on > span,
+.switch-3d[aria-checked="true"] .switch-3d-thumb,
+.switch-3d.is-on .switch-3d-thumb {
+  transform: translate3d(22px, 0, 0);
+  box-shadow:
+    0 2px 6px rgba(0, 56, 36, 0.34),
+    0 0 6px rgba(255, 255, 255, 0.5),
+    inset 0 1px 2px rgba(255, 255, 255, 1);
+}
+
+.switch-3d:active > span,
+.switch-3d:active .switch-3d-thumb {
+  transform: translate3d(2px, 0, 0) scale(0.94);
+}
+.switch-3d[aria-checked="true"]:active > span,
+.switch-3d.is-on:active > span {
+  transform: translate3d(20px, 0, 0) scale(0.94);
+}
+
+/* ==========================================================================
+   7. Animated 3D Device State Icons
+      - .device-icon-badge (optional 3D squircle frame around device icon)
+      - .icon-spin-aerator (rotates when .is-active, speed via --spin-dur)
+      - .icon-flow-pump    (water-flow wave surge when .is-active)
+      - .icon-pulse-sensor (concentric sonar radar rings when .is-active)
+      - .icon-glow-ph      (mineral shimmer when .is-active / .is-dosing)
+      - .icon-bounce-feed  (feed dispense bounce when .is-active / .is-dispensing)
+   ========================================================================== */
+
+.device-icon-badge {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 12px;
+  flex-shrink: 0;
+  background: linear-gradient(145deg, #FFFFFF 0%, #E7F0F7 100%);
+  border: 1px solid rgba(203, 213, 225, 0.85);
+  color: #505F76;
+  box-shadow:
+    0 4px 10px -4px rgba(15, 30, 46, 0.16),
+    inset 0 1px 1px rgba(255, 255, 255, 0.96);
+  transition:
+    background 220ms ease,
+    border-color 220ms ease,
+    color 220ms ease,
+    box-shadow 240ms ease;
+}
+
+.device-icon-badge.is-active {
+  background: linear-gradient(145deg, #ECFEFF 0%, #CCFBF1 100%);
+  border-color: rgba(14, 165, 164, 0.52);
+  color: var(--aq-primary);
+  box-shadow:
+    0 6px 16px -4px rgba(14, 165, 164, 0.36),
+    0 0 0 3px rgba(14, 165, 164, 0.12),
+    inset 0 1px 1px rgba(255, 255, 255, 1);
+}
+
+/* 7a. Aerator: continuous smooth rotation scaled by --spin-dur */
+.icon-spin-aerator {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transform-origin: center center;
+}
+
+.icon-spin-aerator.is-active,
+.device-icon-badge.is-active .icon-spin-aerator {
+  will-change: transform;
+  animation: aq-spin var(--spin-dur, 1.3s) linear infinite;
+}
+
+/* 7b. Water Pump: hydrodynamic surge wave + expanding water ring */
+.icon-flow-pump {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.icon-flow-pump.is-active,
+.device-icon-badge.is-active .icon-flow-pump {
+  animation: aq-pump-flow 1.45s ease-in-out infinite;
+}
+
+.device-icon-badge.is-active:has(.icon-flow-pump)::after,
+.icon-flow-pump.is-active::after {
+  content: "";
+  position: absolute;
+  inset: -4px;
+  border-radius: inherit;
+  border: 1.5px solid rgba(14, 165, 164, 0.55);
+  pointer-events: none;
+  animation: aq-sonar-ring 1.7s var(--aq-ease-spring) infinite;
+}
+
+/* 7c. Environmental Sensor: dual staggered concentric sonar radar rings */
+.icon-pulse-sensor {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.icon-pulse-sensor.is-active::before,
+.icon-pulse-sensor.is-active::after,
+.device-icon-badge.is-active .icon-pulse-sensor::before,
+.device-icon-badge.is-active .icon-pulse-sensor::after {
+  content: "";
+  position: absolute;
+  inset: -6px;
+  border-radius: 9999px;
+  border: 1.5px solid rgba(14, 165, 164, 0.65);
+  pointer-events: none;
+  animation: aq-sonar-ring 2.1s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+}
+
+.icon-pulse-sensor.is-active::after,
+.device-icon-badge.is-active .icon-pulse-sensor::after {
+  animation-delay: 1.05s;
+}
+
+/* 7d. pH Balancer: luminous mineral shimmer (enhanced during dosing) */
+.icon-glow-ph {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.icon-glow-ph.is-active,
+.device-icon-badge.is-active .icon-glow-ph {
+  animation: aq-mineral-float 2.2s ease-in-out infinite;
+}
+
+.icon-glow-ph.is-dosing,
+.device-icon-badge.is-dosing .icon-glow-ph {
+  color: #0284C7;
+  animation: aq-mineral-dose 1.05s ease-in-out infinite;
+}
+
+.device-icon-badge.is-dosing {
+  background: linear-gradient(145deg, #F0F9FF 0%, #CFFAFE 100%);
+  border-color: rgba(34, 211, 238, 0.75);
+  box-shadow:
+    0 0 0 4px rgba(34, 211, 238, 0.22),
+    0 8px 20px -4px rgba(2, 132, 199, 0.44),
+    inset 0 1px 1px rgba(255, 255, 255, 1);
+}
+
+/* 7e. Auto Feeder: buoyant active bounce + snappy dispense pop */
+.icon-bounce-feed {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.icon-bounce-feed.is-active,
+.device-icon-badge.is-active .icon-bounce-feed {
+  animation: aq-feed-idle 2.4s ease-in-out infinite;
+}
+
+.icon-bounce-feed.is-dispensing,
+.device-icon-badge.is-dispensing .icon-bounce-feed {
+  animation: aq-feed-pop 520ms var(--aq-ease-bounce);
+}
+
+/* Interactive Schedule & Status Pills */
+.schedule-pill-3d.schedule-pill-3d {
+  border-radius: 9px;
+  background: linear-gradient(180deg, #FFFFFF 0%, #F1F6FA 100%);
+  border: 1px solid rgba(203, 213, 225, 0.85);
+  box-shadow:
+    0 2px 0 rgba(203, 213, 225, 0.72),
+    inset 0 1px 0 rgba(255, 255, 255, 0.96);
+  transition: transform 90ms var(--aq-ease-snappy), border-color 140ms ease, box-shadow 140ms ease;
+}
+
+.schedule-pill-3d.schedule-pill-3d:hover {
+  transform: translate3d(0, -1px, 0);
+  border-color: rgba(14, 165, 164, 0.58);
+  box-shadow:
+    0 3px 0 rgba(14, 165, 164, 0.26),
+    0 6px 12px -4px rgba(14, 165, 164, 0.22);
+}
+
+.schedule-pill-3d.schedule-pill-3d:active {
+  transform: translate3d(0, 1px, 0);
+  box-shadow: 0 0 0 transparent;
+}
+
+.status-pill-3d {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border-radius: 9999px;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.7), 0 1px 3px rgba(15, 30, 46, 0.06);
+}
+
+/* ==========================================================================
+   8. Smooth Spring Config Drawers, Tactile Inputs & Dirty-Draft Badge
+   ========================================================================== */
+
+/* Pattern A: Native [hidden] toggle on .drawer-3d */
+.drawer-3d.drawer-3d {
+  border-radius: 12px;
+  background: linear-gradient(180deg, rgba(233, 243, 249, 0.95) 0%, rgba(242, 248, 252, 0.96) 100%);
+  border: 1px solid rgba(14, 165, 164, 0.28);
+  border-left: 3px solid var(--aq-teal);
+  box-shadow:
+    inset 0 2px 6px rgba(15, 30, 46, 0.06),
+    0 6px 16px -8px rgba(0, 106, 105, 0.14);
+  transform-origin: top center;
+}
+
+.drawer-3d.drawer-3d:not([hidden]) {
+  animation: aq-drawer-enter 220ms var(--aq-ease-spring);
+}
+
+/* Pattern B: Smooth CSS Grid height reveal when using .drawer-3d-collapsible + .is-open */
+.drawer-3d-collapsible {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transition:
+    grid-template-rows 260ms var(--aq-ease-spring),
+    opacity 200ms ease;
+}
+.drawer-3d-collapsible.is-open {
+  grid-template-rows: 1fr;
+  opacity: 1;
+}
+.drawer-3d-collapsible > .drawer-3d-inner {
+  overflow: hidden;
+}
+
+/* Tactile Porcelain Inputs */
+.input-3d.input-3d {
+  border-radius: 9px;
+  background: #FFFFFF;
+  border: 1px solid rgba(186, 201, 218, 0.95);
+  box-shadow:
+    inset 0 1px 3px rgba(15, 30, 46, 0.08),
+    0 1px 0 rgba(255, 255, 255, 0.9);
+  transition: border-color 140ms ease, box-shadow 160ms ease, background-color 140ms ease;
+}
+
+.input-3d.input-3d:focus {
+  border-color: var(--aq-teal);
+  box-shadow:
+    0 0 0 3px rgba(14, 165, 164, 0.18),
+    inset 0 1px 2px rgba(15, 30, 46, 0.05);
+  outline: none;
+}
+
+/* Subtle warm amber tint on unsaved dirty input */
+.input-3d.is-dirty {
+  border-color: rgba(217, 119, 6, 0.65);
+  background: #FFFDF7;
+  box-shadow:
+    0 0 0 2px rgba(245, 158, 11, 0.16),
+    inset 0 1px 2px rgba(157, 102, 7, 0.08);
+}
+
+/* Dirty-Draft Unsaved Indicator Badge (.draft-dirty-badge) */
+.draft-dirty-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 9px;
+  border-radius: 9999px;
+  background: linear-gradient(180deg, #FFFBEB 0%, #FEF3C7 100%);
+  border: 1px solid rgba(217, 119, 6, 0.42);
+  color: #92400E;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.3;
+  letter-spacing: 0.01em;
+  box-shadow:
+    0 2px 8px -3px rgba(217, 119, 6, 0.34),
+    inset 0 1px 0 rgba(255, 255, 255, 0.85);
+  animation: aq-badge-pop 200ms var(--aq-ease-spring);
+}
+
+.draft-dirty-badge::before {
+  content: "";
+  width: 7px;
+  height: 7px;
+  border-radius: 9999px;
+  background: #F59E0B;
+  box-shadow: 0 0 8px rgba(245, 158, 11, 0.85);
+  animation: aq-pulse-scale 1.4s ease-in-out infinite;
+}
+
+/* ==========================================================================
+   9. 3D Perspective Modals (.modal-3d-backdrop, .modal-3d-panel, dialog.modal-3d)
+   ========================================================================== */
+
+dialog.modal-3d,
+dialog.modal-3d-panel {
+  margin: auto;
+  border-radius: 20px;
+  background: linear-gradient(165deg, #FFFFFF 0%, #F4F9FC 100%);
+  border: 1px solid rgba(203, 213, 225, 0.85);
+  box-shadow:
+    0 32px 72px -18px rgba(7, 18, 30, 0.48),
+    0 12px 26px -10px rgba(0, 106, 105, 0.18),
+    inset 0 1px 0 rgba(255, 255, 255, 1);
+  overflow: hidden;
+  transform-origin: center top;
+}
+
+dialog.modal-3d[open],
+dialog.modal-3d-panel[open] {
+  animation: aq-modal-3d-in 260ms var(--aq-ease-spring);
+}
+
+dialog.modal-3d::backdrop,
+dialog.modal-3d-panel::backdrop,
+.modal-3d-backdrop {
+  background: rgba(7, 18, 30, 0.56);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  animation: aq-backdrop-in 200ms ease-out;
+}
+
+/* Non-dialog modal panel utility */
+.modal-3d-panel:not(dialog) {
+  border-radius: 20px;
+  background: linear-gradient(165deg, #FFFFFF 0%, #F4F9FC 100%);
+  border: 1px solid rgba(203, 213, 225, 0.85);
+  box-shadow:
+    0 32px 72px -18px rgba(7, 18, 30, 0.48),
+    inset 0 1px 0 rgba(255, 255, 255, 1);
+  animation: aq-modal-3d-in 260ms var(--aq-ease-spring);
+}
+
+/* Crisp Table 3D Styling (UDP Scanner Modal) */
+.table-3d thead tr {
+  background: linear-gradient(180deg, #F5F9FC 0%, #EAF2F8 100%);
+}
+.table-3d tbody tr {
+  transition: background-color 140ms ease;
+}
+.table-3d tbody tr:hover {
+  background: rgba(14, 165, 164, 0.06);
+}
+
+/* ==========================================================================
+   10. 3D Toasts with Animated GPU Countdown Bar (.toast-3d)
+   ========================================================================== */
+
+.toast-3d.toast-3d {
+  --toast-dur: 2800ms;
+  --toast-bar-color: #0EA5A4;
+
+  position: relative;
+  overflow: hidden;
+  border-radius: 13px;
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  box-shadow:
+    0 16px 34px -10px rgba(7, 18, 30, 0.28),
+    0 4px 10px -3px rgba(7, 18, 30, 0.14),
+    inset 0 1px 0 rgba(255, 255, 255, 0.65);
+  animation: aq-toast-in 260ms var(--aq-ease-spring);
+  transition: transform 200ms ease, opacity 200ms ease;
+}
+
+/* GPU-composited countdown bar along toast bottom edge */
+.toast-3d.toast-3d::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 3px;
+  background: var(--toast-bar-color);
+  transform-origin: left center;
+  animation: aq-toast-progress var(--toast-dur) linear forwards;
+  pointer-events: none;
+}
+
+.toast-3d.toast-3d--success {
+  --toast-bar-color: #10B981;
+  background: rgba(236, 253, 245, 0.94);
+  border-color: rgba(11, 129, 90, 0.42);
+  color: #003824;
+}
+
+.toast-3d.toast-3d--error {
+  --toast-dur: 4500ms;
+  --toast-bar-color: #EF4444;
+  background: rgba(254, 242, 242, 0.95);
+  border-color: rgba(206, 59, 59, 0.44);
+  color: #68000A;
+}
+
+.toast-3d.toast-3d--warning {
+  --toast-bar-color: #F59E0B;
+  background: rgba(255, 251, 235, 0.95);
+  border-color: rgba(157, 102, 7, 0.42);
+  color: #472A00;
+}
+
+.toast-3d.toast-3d--info {
+  --toast-bar-color: #22D3EE;
+  background: rgba(12, 27, 43, 0.92);
+  border-color: rgba(34, 211, 238, 0.45);
+  color: #F0F9FF;
+  box-shadow:
+    0 18px 36px -10px rgba(4, 12, 24, 0.48),
+    inset 0 1px 0 rgba(255, 255, 255, 0.14);
+}
+
+.toast-3d.is-leaving {
+  opacity: 0;
+  transform: translate3d(20px, 0, 0) scale(0.96);
+}
+
+/* ==========================================================================
+   11. Crisp Marine Terminal Log Aesthetics (.terminal-3d)
+   ========================================================================== */
+
+.terminal-3d.terminal-3d {
+  position: relative;
+  background:
+    linear-gradient(180deg, rgba(14, 165, 164, 0.05) 0%, transparent 18%),
+    linear-gradient(180deg, #07111C 0%, #0B1623 55%, #08121E 100%);
+  box-shadow:
+    inset 0 3px 12px rgba(0, 0, 0, 0.52),
+    inset 0 1px 0 rgba(148, 226, 232, 0.09);
+  color: #D5E4FA;
+}
+
+.terminal-log-row {
+  padding: 4px 8px;
+  border-radius: 6px;
+  border-left: 2px solid transparent;
+  transition: background-color 120ms ease, border-color 120ms ease;
+}
+
+.terminal-log-row:hover {
+  background: rgba(148, 226, 232, 0.06);
+  border-left-color: rgba(34, 211, 238, 0.55);
+}
+
+.log-cat-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 7px;
+  border-radius: 5px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  background: rgba(30, 52, 76, 0.85);
+  color: #E2EEFA;
+  border: 1px solid rgba(148, 163, 184, 0.22);
+}
+
+.log-cat--AUTO_LIME { background: rgba(14, 165, 164, 0.24); color: #5EEAD4; border-color: rgba(45, 212, 191, 0.45); }
+.log-cat--CONTROL   { background: rgba(16, 185, 129, 0.20); color: #6EE7B7; border-color: rgba(52, 211, 153, 0.40); }
+.log-cat--ERROR     { background: rgba(239, 68, 68, 0.22);  color: #FCA5A5; border-color: rgba(248, 113, 113, 0.45); }
+.log-cat--AUTH      { background: rgba(56, 189, 248, 0.20); color: #7DD3FC; border-color: rgba(56, 189, 248, 0.42); }
+.log-cat--SCHEDULE  { background: rgba(245, 158, 11, 0.20); color: #FCD34D; border-color: rgba(251, 191, 36, 0.42); }
+.log-cat--SCAN      { background: rgba(139, 92, 246, 0.22); color: #C4B5FD; border-color: rgba(167, 139, 250, 0.42); }
+
+/* ==========================================================================
+   12. GPU-Composited Keyframes (Strictly transform & opacity ONLY!)
+   ========================================================================== */
+
+@keyframes aq-spin {
+  from { transform: rotate(0deg); }
+  to   { transform: rotate(360deg); }
+}
+
+@keyframes aq-pump-flow {
+  0%, 100% { transform: translate3d(0, 0, 0) scale(1); }
+  45%      { transform: translate3d(0, -2px, 0) scale(1.09); }
+  70%      { transform: translate3d(0, 1px, 0) scale(0.97); }
+}
+
+@keyframes aq-sonar-ring {
+  0%   { transform: scale(0.75); opacity: 0.78; }
+  70%  { transform: scale(1.48); opacity: 0.18; }
+  100% { transform: scale(1.65); opacity: 0; }
+}
+
+@keyframes aq-mineral-float {
+  0%, 100% { transform: translate3d(0, 0, 0) scale(1); opacity: 1; }
+  50%      { transform: translate3d(0, -2px, 0) scale(1.06); opacity: 0.9; }
+}
+
+@keyframes aq-mineral-dose {
+  0%, 100% { transform: translate3d(0, 0, 0) scale(1) rotate(0deg); opacity: 1; }
+  25%      { transform: translate3d(0, -2px, 0) scale(1.12) rotate(-7deg); opacity: 0.88; }
+  75%      { transform: translate3d(0, -1px, 0) scale(1.10) rotate(7deg); opacity: 0.95; }
+}
+
+@keyframes aq-feed-idle {
+  0%, 100% { transform: translate3d(0, 0, 0); }
+  50%      { transform: translate3d(0, -1.5px, 0); }
+}
+
+@keyframes aq-feed-pop {
+  0%   { transform: scale(1) translate3d(0, 0, 0); }
+  30%  { transform: scale(1.24) translate3d(0, -4px, 0); }
+  62%  { transform: scale(0.94) translate3d(0, 1px, 0); }
+  100% { transform: scale(1) translate3d(0, 0, 0); }
+}
+
+@keyframes aq-liquid-shimmer {
+  from { transform: translate3d(-55%, 0, 0); }
+  to   { transform: translate3d(55%, 0, 0); }
+}
+
+@keyframes aq-wave-crest {
+  from { transform: rotate(0deg); }
+  to   { transform: rotate(360deg); }
+}
+
+@keyframes aq-value-pop {
+  0%   { transform: scale(1); opacity: 0.72; }
+  45%  { transform: scale(1.065); opacity: 1; }
+  100% { transform: scale(1); opacity: 1; }
+}
+
+@keyframes aq-orb-ping {
+  0%   { transform: scale(0.85); opacity: 0.8; }
+  80%  { transform: scale(1.75); opacity: 0; }
+  100% { transform: scale(1.85); opacity: 0; }
+}
+
+@keyframes aq-pulse-opacity {
+  0%, 100% { opacity: 1; }
+  50%      { opacity: 0.42; }
+}
+
+@keyframes aq-pulse-scale {
+  0%, 100% { transform: scale(1); opacity: 1; }
+  50%      { transform: scale(1.32); opacity: 0.6; }
+}
+
+@keyframes aq-drawer-enter {
+  from {
+    opacity: 0;
+    transform: translate3d(0, -6px, 0) scaleY(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scaleY(1);
+  }
+}
+
+@keyframes aq-badge-pop {
+  from { opacity: 0; transform: scale(0.88); }
+  to   { opacity: 1; transform: scale(1); }
+}
+
+@keyframes aq-modal-3d-in {
+  from {
+    opacity: 0;
+    transform: perspective(1200px) translate3d(0, 18px, 0) rotateX(6deg) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: perspective(1200px) translate3d(0, 0, 0) rotateX(0deg) scale(1);
+  }
+}
+
+@keyframes aq-backdrop-in {
+  from { opacity: 0; }
+  to   { opacity: 1; }
+}
+
+@keyframes aq-toast-in {
+  from {
+    opacity: 0;
+    transform: translate3d(28px, 8px, 0) scale(0.95);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes aq-toast-progress {
+  from { transform: scaleX(1); }
+  to   { transform: scaleX(0); }
+}
+
+@keyframes aq-card-spotlight {
+  0%   { transform: perspective(var(--aq-perspective)) scale(1); }
+  22%  { transform: perspective(var(--aq-perspective)) scale(1.018); }
+  100% { transform: perspective(var(--aq-perspective)) scale(1); }
+}
+
+/* ==========================================================================
+   13. Touch Devices & Reduced Motion Accessibility
+   ========================================================================== */
+
+@media (hover: none) {
+  .card-3d.card-3d,
+  .card-3d.card-3d:hover {
+    --rx: 0deg;
+    --ry: 0deg;
+    --lift: 0px;
+    transform: none;
+  }
+  .card-3d.card-3d::before {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  .card-3d.card-3d,
+  .card-3d.card-3d:hover,
+  .card-3d.card-3d.is-tilting {
+    transform: none !important;
+    transition: box-shadow 150ms ease, border-color 150ms ease !important;
+    will-change: auto !important;
+  }
+  .card-3d.card-3d::before {
+    display: none;
+  }
+  .liquid-bar.liquid-bar::before,
+  .liquid-bar.liquid-bar::after,
+  .liquid-bar-fill.liquid-bar-fill::before,
+  .liquid-bar-fill.liquid-bar-fill::after,
+  .icon-spin-aerator.is-active,
+  .device-icon-badge.is-active .icon-spin-aerator,
+  .icon-flow-pump.is-active,
+  .device-icon-badge.is-active .icon-flow-pump,
+  .icon-flow-pump.is-active::after,
+  .device-icon-badge.is-active:has(.icon-flow-pump)::after,
+  .icon-pulse-sensor.is-active::before,
+  .icon-pulse-sensor.is-active::after,
+  .device-icon-badge.is-active .icon-pulse-sensor::before,
+  .device-icon-badge.is-active .icon-pulse-sensor::after,
+  .icon-glow-ph.is-active,
+  .icon-glow-ph.is-dosing,
+  .device-icon-badge.is-active .icon-glow-ph,
+  .device-icon-badge.is-dosing .icon-glow-ph,
+  .icon-bounce-feed.is-active,
+  .icon-bounce-feed.is-dispensing,
+  .device-icon-badge.is-active .icon-bounce-feed,
+  .device-icon-badge.is-dispensing .icon-bounce-feed,
+  .status-orb--ok::after,
+  .status-orb--warn::after,
+  .pond3d-chip--live::before,
+  .draft-dirty-badge::before,
+  .value-pop,
+  .drawer-3d:not([hidden]),
+  dialog.modal-3d[open],
+  dialog.modal-3d-panel[open],
+  .modal-3d-panel,
+  .toast-3d,
+  .card-3d.is-highlighted {
+    animation: none !important;
+  }
+  .btn-3d,
+  .btn-3d-primary,
+  .btn-3d-danger,
+  .btn-3d-icon,
+  .btn-3d-dark,
+  .switch-3d,
+  .switch-3d > span,
+  .pond-nav-pill,
+  .sidebar-nav-item,
+  .drawer-3d-collapsible {
+    transition-duration: 0.01ms !important;
+  }
+}
