@@ -106,6 +106,7 @@ globalThis.tailwind.config = {
 </script>
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@500;600;700&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet">
   <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&display=block" rel="stylesheet">
+  <link rel="stylesheet" href="/styles.css">
   <style>
     .material-symbols-outlined, .material-symbols-rounded, .material-symbols-sharp, .material-icons {
       display: inline-block; width: 1em; height: 1em; line-height: 1 !important;
@@ -117,16 +118,16 @@ globalThis.tailwind.config = {
     .animate-spin-slow { animation: spin 1.2s linear infinite; }
   </style>
 </head>
-<body class="bg-surface text-on-surface font-body antialiased">
+<body class="app-backdrop bg-surface text-on-surface font-body antialiased">
   <div class="min-h-screen flex flex-col lg:flex-row">
 
     <!-- Left Navigation Sidebar (260px, Deep Ocean Navy) -->
-    <aside class="w-full lg:w-[260px] shrink-0 bg-ocean-navy text-on-ocean-navy flex flex-col justify-between border-r border-ocean-navy-border lg:min-h-screen">
+    <aside class="sidebar-3d w-full lg:w-[260px] shrink-0 bg-ocean-navy text-on-ocean-navy flex flex-col justify-between border-r border-ocean-navy-border lg:min-h-screen">
       <div class="flex flex-col">
         <!-- Brand Header -->
         <div class="px-5 py-5 border-b border-ocean-navy-border flex flex-col gap-3">
           <div class="flex items-center gap-3">
-            <div class="w-9 h-9 rounded bg-teal-accent/15 border border-teal-accent/40 flex items-center justify-center shrink-0">
+            <div class="brand-emblem-3d w-9 h-9 rounded bg-teal-accent/15 border border-teal-accent/40 flex items-center justify-center shrink-0">
               <svg class="w-5 h-5 text-teal-accent" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <path d="M2 12c2-2.5 4-2.5 6 0s4 2.5 6 0 4-2.5 6 0"></path>
                 <path d="M2 17c2-2.5 4-2.5 6 0s4 2.5 6 0 4-2.5 6 0"></path>
@@ -138,7 +139,7 @@ globalThis.tailwind.config = {
               <span class="font-body text-body-sm text-ocean-navy-muted">Bộ Điều Khiển Ao</span>
             </div>
           </div>
-          <div class="flex items-center justify-between px-2.5 py-1.5 rounded bg-ocean-navy-hover border border-ocean-navy-border">
+          <div class="sidebar-appid-chip flex items-center justify-between px-2.5 py-1.5 rounded bg-ocean-navy-hover border border-ocean-navy-border">
             <span class="font-label text-label-sm text-ocean-navy-muted">MÃ ĐK</span>
             <span id="controller-app-id" class="font-mono text-mono-sm text-teal-accent tabular-nums">...</span>
           </div>
@@ -148,7 +149,7 @@ globalThis.tailwind.config = {
         <div class="p-4 flex flex-col gap-3">
           <div class="flex items-center justify-between px-1">
             <span class="font-label text-label-sm text-ocean-navy-muted uppercase tracking-wider">Danh Sách Ao</span>
-            <button id="btn-add-pond" type="button" class="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-ocean-navy-hover border border-teal-accent/50 text-on-ocean-navy hover:bg-primary transition-colors duration-state-change cursor-pointer">
+            <button id="btn-add-pond" type="button" class="btn-3d-dark inline-flex items-center gap-1 px-2.5 py-1 rounded bg-ocean-navy-hover border border-teal-accent/50 text-on-ocean-navy hover:bg-primary transition-colors duration-state-change cursor-pointer">
               <span class="material-symbols-outlined text-body-md text-teal-accent" aria-hidden="true">add</span>
               <span class="font-label text-label-sm">Thêm Ao</span>
             </button>
@@ -162,15 +163,15 @@ globalThis.tailwind.config = {
 
       <!-- Bottom Navigation Links -->
       <div class="p-4 border-t border-ocean-navy-border flex flex-col gap-1">
-        <button id="nav-scan" type="button" class="w-full flex items-center gap-3 px-3 py-2 rounded text-ocean-navy-muted hover:text-on-ocean-navy hover:bg-ocean-navy-hover transition-colors duration-state-change cursor-pointer">
+        <button id="nav-scan" type="button" class="sidebar-nav-item w-full flex items-center gap-3 px-3 py-2 rounded text-ocean-navy-muted hover:text-on-ocean-navy hover:bg-ocean-navy-hover transition-colors duration-state-change cursor-pointer">
           <span class="material-symbols-outlined text-title-md" aria-hidden="true">radar</span>
           <span class="font-label text-label-md">Quét Thiết Bị (UDP)</span>
         </button>
-        <button id="nav-logs" type="button" class="w-full flex items-center gap-3 px-3 py-2 rounded text-ocean-navy-muted hover:text-on-ocean-navy hover:bg-ocean-navy-hover transition-colors duration-state-change cursor-pointer">
+        <button id="nav-logs" type="button" class="sidebar-nav-item w-full flex items-center gap-3 px-3 py-2 rounded text-ocean-navy-muted hover:text-on-ocean-navy hover:bg-ocean-navy-hover transition-colors duration-state-change cursor-pointer">
           <span class="material-symbols-outlined text-title-md" aria-hidden="true">terminal</span>
           <span class="font-label text-label-md">Nhật Ký Hoạt Động</span>
         </button>
-        <button id="nav-settings" type="button" class="w-full flex items-center gap-3 px-3 py-2 rounded text-ocean-navy-muted hover:text-on-ocean-navy hover:bg-ocean-navy-hover transition-colors duration-state-change cursor-pointer">
+        <button id="nav-settings" type="button" class="sidebar-nav-item w-full flex items-center gap-3 px-3 py-2 rounded text-ocean-navy-muted hover:text-on-ocean-navy hover:bg-ocean-navy-hover transition-colors duration-state-change cursor-pointer">
           <span class="material-symbols-outlined text-title-md" aria-hidden="true">settings</span>
           <span class="font-label text-label-md">Cài Đặt</span>
         </button>
@@ -181,7 +182,7 @@ globalThis.tailwind.config = {
     <div id="view-dashboard" class="flex-1 flex flex-col min-w-0">
 
       <!-- Top Header Bar -->
-      <header class="bg-surface-card border-b border-outline-variant px-6 py-4 flex flex-col gap-3">
+      <header class="header-glass bg-surface-card border-b border-outline-variant px-6 py-4 flex flex-col gap-3">
         <div class="flex flex-wrap items-start justify-between gap-4">
           <div class="flex flex-col gap-1.5">
             <div class="flex flex-wrap items-center gap-3">
@@ -201,15 +202,15 @@ globalThis.tailwind.config = {
           </div>
 
           <div class="flex flex-wrap items-center gap-2.5">
-            <button id="btn-edit-pond" type="button" class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded bg-surface-card border border-outline text-on-surface hover:bg-surface-subtle transition-colors duration-state-change cursor-pointer">
+            <button id="btn-edit-pond" type="button" class="btn-3d inline-flex items-center gap-1.5 px-3.5 py-2 rounded bg-surface-card border border-outline text-on-surface hover:bg-surface-subtle transition-colors duration-state-change cursor-pointer">
               <span class="material-symbols-outlined text-body-lg" aria-hidden="true">edit</span>
               <span class="font-label text-label-md">Sửa Ao</span>
             </button>
-            <button id="btn-open-scanner" type="button" class="inline-flex items-center gap-1.5 px-4 py-2 rounded bg-primary text-on-primary hover:bg-on-primary-container transition-colors duration-state-change cursor-pointer">
+            <button id="btn-open-scanner" type="button" class="btn-3d-primary inline-flex items-center gap-1.5 px-4 py-2 rounded bg-primary text-on-primary hover:bg-on-primary-container transition-colors duration-state-change cursor-pointer">
               <span class="material-symbols-outlined text-body-lg" aria-hidden="true">radar</span>
               <span class="font-label text-label-md">Quét Thiết Bị (UDP)</span>
             </button>
-            <button id="btn-add-manual" type="button" class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded bg-surface-card border border-outline text-on-surface hover:bg-surface-subtle transition-colors duration-state-change cursor-pointer">
+            <button id="btn-add-manual" type="button" class="btn-3d inline-flex items-center gap-1.5 px-3.5 py-2 rounded bg-surface-card border border-outline text-on-surface hover:bg-surface-subtle transition-colors duration-state-change cursor-pointer">
               <span class="material-symbols-outlined text-body-lg" aria-hidden="true">add_circle</span>
               <span class="font-label text-label-md">Thêm Thủ Công</span>
             </button>
@@ -220,15 +221,15 @@ globalThis.tailwind.config = {
         <div class="flex flex-wrap items-center gap-3 pt-2 border-t border-outline-variant">
           <span class="font-label text-label-sm text-on-surface-muted uppercase">Ngưỡng Mục Tiêu</span>
           <div class="flex flex-wrap items-center gap-2">
-            <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-surface border border-outline-variant">
+            <span class="thresh-pill inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-surface border border-outline-variant">
               <span class="font-body text-body-sm text-on-surface-muted">Độ Mặn</span>
               <span id="thresh-salinity" class="font-mono text-mono-sm text-on-surface tabular-nums">—</span>
             </span>
-            <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-surface border border-outline-variant">
+            <span class="thresh-pill inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-surface border border-outline-variant">
               <span class="font-body text-body-sm text-on-surface-muted">O₂ Mục Tiêu</span>
               <span id="thresh-oxygen" class="font-mono text-mono-sm text-on-surface tabular-nums">—</span>
             </span>
-            <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-surface border border-outline-variant">
+            <span class="thresh-pill inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-surface border border-outline-variant">
               <span class="font-body text-body-sm text-on-surface-muted">pH Mục Tiêu</span>
               <span id="thresh-ph" class="font-mono text-mono-sm text-on-surface tabular-nums">—</span>
             </span>
@@ -250,6 +251,42 @@ globalThis.tailwind.config = {
           </button>
         </div>
 
+        <!-- 3D Interactive Pond Digital Twin -->
+        <section id="pond3d-section" aria-labelledby="pond3d-heading" class="pond3d-card flex flex-col">
+          <div class="px-5 py-3 border-b border-outline-variant flex flex-wrap items-center justify-between gap-3">
+            <div class="flex items-center gap-2.5">
+              <span class="material-symbols-outlined text-primary text-title-md" aria-hidden="true">view_in_ar</span>
+              <div class="flex flex-col">
+                <h2 id="pond3d-heading" class="font-headline text-title-md text-on-surface">Mô Hình Ao Nuôi 3D Trực Quan</h2>
+                <span id="pond3d-subtitle" class="font-body text-body-sm text-on-surface-muted">Bản sao số thời gian thực — tương tác xoay 3D &amp; giám sát thiết bị</span>
+              </div>
+            </div>
+            <div class="flex items-center gap-2">
+              <button id="btn-pond3d-collapse" type="button" aria-expanded="true" class="btn-3d inline-flex items-center gap-1 px-2.5 py-1.5 rounded bg-surface-subtle text-on-surface-muted hover:text-on-surface cursor-pointer">
+                <span class="material-symbols-outlined text-body-md" aria-hidden="true">expand_less</span>
+                <span class="font-label text-label-sm">Thu Gọn 3D</span>
+              </button>
+            </div>
+          </div>
+          <div id="pond3d-stage" class="pond3d-stage">
+            <canvas id="pond3d-canvas" class="pond3d-canvas" style="width:100%;height:100%;display:block;touch-action:none;"></canvas>
+            <div class="pond3d-hud-top-left">
+              <span id="pond3d-hud-status" class="pond3d-chip pond3d-chip--live">3D TRỰC TIẾP</span>
+            </div>
+            <div class="pond3d-hud-top-right">
+              <div class="pond3d-cam-group" role="group" aria-label="Góc nhìn camera 3D">
+                <button type="button" data-cam-preset="iso" class="pond3d-cam-btn is-active">3D Góc Nghiêng</button>
+                <button type="button" data-cam-preset="top" class="pond3d-cam-btn">Góc Trên</button>
+                <button type="button" data-cam-preset="side" class="pond3d-cam-btn">Mặt Cắt</button>
+                <button type="button" data-cam-preset="reset" class="pond3d-cam-btn" title="Đặt lại góc nhìn">Đặt Lại</button>
+              </div>
+            </div>
+            <div class="pond3d-hud-bottom-left">
+              <span class="pond3d-hint">Kéo để xoay 3D · Cuộn để thu phóng · Nhấn thiết bị để chọn</span>
+            </div>
+          </div>
+        </section>
+
         <!-- Live Environmental Telemetry Banner -->
         <section id="telemetry-section" aria-labelledby="telemetry-heading" class="flex flex-col gap-3">
           <div class="flex flex-wrap items-center justify-between gap-3">
@@ -261,7 +298,7 @@ globalThis.tailwind.config = {
               <div id="sensor-actions" class="flex items-center gap-1.5">
                 <!-- Populated dynamically when an ENV_SENSOR is assigned -->
               </div>
-              <span id="sensor-status-badge" role="status" class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-surface-subtle text-on-surface-muted">
+              <span id="sensor-status-badge" role="status" class="status-pill-3d inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-surface-subtle text-on-surface-muted">
                 <span class="w-2 h-2 rounded-full bg-on-surface-muted" aria-hidden="true"></span>
                 <span class="font-label text-label-sm">CHƯA KẾT NỐI</span>
               </span>
@@ -270,10 +307,10 @@ globalThis.tailwind.config = {
 
           <div class="grid grid-cols-1 md:grid-cols-3 gap-4 items-stretch">
             <!-- KPI 1: Salinity -->
-            <article class="h-full bg-surface-card border border-outline-variant rounded-md p-5 shadow-sm flex flex-col justify-between gap-3">
+            <article id="kpi-card-salinity" class="card-3d kpi-3d kpi-3d--salinity h-full bg-surface-card border border-outline-variant rounded-md p-5 shadow-sm flex flex-col justify-between gap-3">
               <div class="flex items-center justify-between gap-2">
-                <div class="flex items-center gap-2">
-                  <span class="material-symbols-outlined text-primary text-title-md" aria-hidden="true">water_drop</span>
+                <div class="flex items-center gap-2.5">
+                  <span class="kpi-icon-3d"><span class="material-symbols-outlined text-title-md" aria-hidden="true">water_drop</span></span>
                   <h3 class="font-title text-title-sm text-on-surface-muted">Độ Mặn</h3>
                 </div>
                 <span id="kpi-salinity-badge" class="px-2 py-0.5 rounded-full bg-surface-subtle text-on-surface-muted font-label text-label-sm">—</span>
@@ -283,8 +320,8 @@ globalThis.tailwind.config = {
                 <span id="kpi-salinity-target" class="font-mono text-mono-sm text-on-surface-muted tabular-nums">Mục tiêu: —</span>
               </div>
               <div class="flex flex-col gap-1">
-                <div class="w-full h-2 rounded-full bg-surface-subtle overflow-hidden">
-                  <div id="kpi-salinity-bar" class="h-full bg-teal-accent rounded-full transition-all duration-state-change" style="width: 0%;"></div>
+                <div class="liquid-bar-track w-full h-2.5 rounded-full bg-surface-subtle overflow-hidden">
+                  <div id="kpi-salinity-bar" class="liquid-bar liquid-bar--salinity h-full bg-teal-accent rounded-full transition-all duration-state-change" style="width: 0%;"></div>
                 </div>
                 <div class="flex justify-between font-mono text-mono-sm text-on-surface-muted tabular-nums">
                   <span>0.0</span>
@@ -294,10 +331,10 @@ globalThis.tailwind.config = {
             </article>
 
             <!-- KPI 2: Dissolved Oxygen -->
-            <article class="h-full bg-surface-card border border-outline-variant rounded-md p-5 shadow-sm flex flex-col justify-between gap-3">
+            <article id="kpi-card-oxygen" class="card-3d kpi-3d kpi-3d--oxygen h-full bg-surface-card border border-outline-variant rounded-md p-5 shadow-sm flex flex-col justify-between gap-3">
               <div class="flex items-center justify-between gap-2">
-                <div class="flex items-center gap-2">
-                  <span class="material-symbols-outlined text-primary text-title-md" aria-hidden="true">air</span>
+                <div class="flex items-center gap-2.5">
+                  <span class="kpi-icon-3d kpi-icon-3d--oxygen"><span class="material-symbols-outlined text-title-md" aria-hidden="true">air</span></span>
                   <h3 class="font-title text-title-sm text-on-surface-muted">Oxy Hòa Tan (O₂)</h3>
                 </div>
                 <span id="kpi-oxygen-badge" class="px-2 py-0.5 rounded-full bg-surface-subtle text-on-surface-muted font-label text-label-sm">—</span>
@@ -307,8 +344,8 @@ globalThis.tailwind.config = {
                 <span id="kpi-oxygen-target" class="font-mono text-mono-sm text-on-surface-muted tabular-nums">Mục tiêu: —</span>
               </div>
               <div class="flex flex-col gap-1">
-                <div class="w-full h-2 rounded-full bg-surface-subtle overflow-hidden">
-                  <div id="kpi-oxygen-bar" class="h-full bg-success rounded-full transition-all duration-state-change" style="width: 0%;"></div>
+                <div class="liquid-bar-track w-full h-2.5 rounded-full bg-surface-subtle overflow-hidden">
+                  <div id="kpi-oxygen-bar" class="liquid-bar liquid-bar--oxygen h-full bg-success rounded-full transition-all duration-state-change" style="width: 0%;"></div>
                 </div>
                 <div class="flex justify-between font-mono text-mono-sm text-on-surface-muted tabular-nums">
                   <span>0.0</span>
@@ -318,10 +355,10 @@ globalThis.tailwind.config = {
             </article>
 
             <!-- KPI 3: Water pH -->
-            <article class="h-full bg-surface-card border border-outline-variant rounded-md p-5 shadow-sm flex flex-col justify-between gap-3">
+            <article id="kpi-card-ph" class="card-3d kpi-3d kpi-3d--ph h-full bg-surface-card border border-outline-variant rounded-md p-5 shadow-sm flex flex-col justify-between gap-3">
               <div class="flex items-center justify-between gap-2">
-                <div class="flex items-center gap-2">
-                  <span class="material-symbols-outlined text-primary text-title-md" aria-hidden="true">science</span>
+                <div class="flex items-center gap-2.5">
+                  <span class="kpi-icon-3d kpi-icon-3d--ph"><span class="material-symbols-outlined text-title-md" aria-hidden="true">science</span></span>
                   <h3 class="font-title text-title-sm text-on-surface-muted">Độ pH Nước</h3>
                 </div>
                 <span id="kpi-ph-badge" class="px-2 py-0.5 rounded-full bg-surface-subtle text-on-surface-muted font-label text-label-sm">—</span>
@@ -331,8 +368,8 @@ globalThis.tailwind.config = {
                 <span id="kpi-ph-target" class="font-mono text-mono-sm text-on-surface-muted tabular-nums">Mục tiêu: —</span>
               </div>
               <div class="flex flex-col gap-1">
-                <div class="w-full h-2 rounded-full bg-surface-subtle overflow-hidden">
-                  <div id="kpi-ph-bar" class="h-full bg-teal-accent rounded-full transition-all duration-state-change" style="width: 0%;"></div>
+                <div class="liquid-bar-track w-full h-2.5 rounded-full bg-surface-subtle overflow-hidden">
+                  <div id="kpi-ph-bar" class="liquid-bar liquid-bar--ph h-full bg-teal-accent rounded-full transition-all duration-state-change" style="width: 0%;"></div>
                 </div>
                 <div class="flex justify-between font-mono text-mono-sm text-on-surface-muted tabular-nums">
                   <span>5.0</span>
@@ -385,7 +422,7 @@ globalThis.tailwind.config = {
               </button>
             </div>
           </div>
-          <div id="logs-body" class="bg-terminal-bg text-on-terminal p-4 font-mono text-mono-sm flex flex-col gap-2 max-h-60 overflow-y-auto">
+          <div id="logs-body" class="terminal-3d bg-terminal-bg text-on-terminal p-4 font-mono text-mono-sm flex flex-col gap-2 max-h-60 overflow-y-auto">
             <!-- Populated by app.js -->
           </div>
         </section>
@@ -465,7 +502,7 @@ globalThis.tailwind.config = {
   </div>
 
   <!-- 1. UDP Device Scanner Modal -->
-  <dialog id="scanner-modal" aria-labelledby="scanner-title" class="rounded-lg bg-surface-card text-on-surface-card border border-outline-variant shadow-xl p-0 w-full max-w-4xl">
+  <dialog id="scanner-modal" aria-labelledby="scanner-title" class="modal-3d modal-3d-panel rounded-lg bg-surface-card text-on-surface-card border border-outline-variant shadow-xl p-0 w-full max-w-4xl">
     <header class="flex items-start justify-between gap-4 px-6 py-5 border-b border-outline-variant">
       <div class="flex flex-col gap-1">
         <div class="flex items-center gap-2.5">
@@ -531,7 +568,7 @@ globalThis.tailwind.config = {
   </dialog>
 
   <!-- 2. Connect & Authenticate Device Modal -->
-  <dialog id="auth-modal" aria-labelledby="auth-title" class="rounded-lg bg-surface-card text-on-surface-card border border-outline-variant shadow-xl p-0 w-full max-w-xl">
+  <dialog id="auth-modal" aria-labelledby="auth-title" class="modal-3d modal-3d-panel rounded-lg bg-surface-card text-on-surface-card border border-outline-variant shadow-xl p-0 w-full max-w-xl">
     <header class="flex items-start justify-between gap-4 px-6 py-5 border-b border-outline-variant">
       <div class="flex flex-col gap-1">
         <div class="flex items-center gap-2.5">
@@ -603,7 +640,7 @@ globalThis.tailwind.config = {
   </dialog>
 
   <!-- 3. Add / Edit Pond Modal -->
-  <dialog id="pond-modal" aria-labelledby="pond-editor-title" class="rounded-lg bg-surface-card text-on-surface-card border border-outline-variant shadow-xl p-0 w-full max-w-2xl">
+  <dialog id="pond-modal" aria-labelledby="pond-editor-title" class="modal-3d modal-3d-panel rounded-lg bg-surface-card text-on-surface-card border border-outline-variant shadow-xl p-0 w-full max-w-2xl">
     <header class="flex items-start justify-between gap-4 px-6 py-5 border-b border-outline-variant">
       <div class="flex flex-col gap-1">
         <div class="flex items-center gap-2.5">
@@ -708,7 +745,7 @@ globalThis.tailwind.config = {
   </dialog>
 
   <!-- 4. Manual Add Device Modal -->
-  <dialog id="manual-device-modal" aria-labelledby="manual-dev-title" class="rounded-lg bg-surface-card text-on-surface-card border border-outline-variant shadow-xl p-0 w-full max-w-xl">
+  <dialog id="manual-device-modal" aria-labelledby="manual-dev-title" class="modal-3d modal-3d-panel rounded-lg bg-surface-card text-on-surface-card border border-outline-variant shadow-xl p-0 w-full max-w-xl">
     <header class="flex items-start justify-between gap-4 px-6 py-5 border-b border-outline-variant">
       <div class="flex flex-col gap-1">
         <div class="flex items-center gap-2.5">
@@ -764,7 +801,7 @@ globalThis.tailwind.config = {
   </dialog>
 
   <!-- 5. Change Password Modal -->
-  <dialog id="change-pass-modal" aria-labelledby="change-pass-title" class="rounded-lg bg-surface-card text-on-surface-card border border-outline-variant shadow-xl p-0 w-full max-w-md">
+  <dialog id="change-pass-modal" aria-labelledby="change-pass-title" class="modal-3d modal-3d-panel rounded-lg bg-surface-card text-on-surface-card border border-outline-variant shadow-xl p-0 w-full max-w-md">
     <header class="flex items-start justify-between gap-4 px-6 py-4 border-b border-outline-variant">
       <div class="flex flex-col gap-1">
         <div class="flex items-center gap-2">
@@ -802,7 +839,7 @@ globalThis.tailwind.config = {
   </dialog>
 
   <!-- 6. Device Detail / Authenticated Status Modal -->
-  <dialog id="device-detail-modal" aria-labelledby="detail-modal-title" class="rounded-lg bg-surface-card text-on-surface-card border border-outline-variant shadow-xl p-0 w-full max-w-2xl">
+  <dialog id="device-detail-modal" aria-labelledby="detail-modal-title" class="modal-3d modal-3d-panel rounded-lg bg-surface-card text-on-surface-card border border-outline-variant shadow-xl p-0 w-full max-w-2xl">
     <header class="flex items-start justify-between gap-4 px-6 py-4 border-b border-outline-variant">
       <div class="flex flex-col gap-1">
         <div class="flex items-center gap-2">
@@ -826,6 +863,7 @@ globalThis.tailwind.config = {
   <!-- Toast Notifications -->
   <div id="toast-container" class="fixed bottom-5 right-5 z-50 flex flex-col gap-2 max-w-sm pointer-events-none" aria-live="polite"></div>
 
+  <script src="/pond3d.js"></script>
   <script src="/app.js"></script>
 </body>
 </html>
