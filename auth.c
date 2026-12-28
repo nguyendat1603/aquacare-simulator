@@ -9,6 +9,7 @@
 #define AUTH_RANDOM_BYTES 32U
 #define AUTH_APPLICATION_RANDOM_BYTES 16U
 
+/* Đọc đủ length byte ngẫu nhiên từ getrandom() (tự thử lại khi EINTR); trả về 0 nếu thành công, -1 nếu lỗi. */
 static int fill_random(void *buffer, size_t length)
 {
     unsigned char *bytes = buffer;
@@ -32,6 +33,7 @@ static int fill_random(void *buffer, size_t length)
     return 0;
 }
 
+/* Chuyển mảng byte nhị phân sang chuỗi hex chữ thường có ký tự kết thúc null. */
 static void encode_hex(const unsigned char *bytes, size_t length, char *output)
 {
     static const char digits[] = "0123456789abcdef";
@@ -43,6 +45,7 @@ static void encode_hex(const unsigned char *bytes, size_t length, char *output)
     output[length * 2U] = '\0';
 }
 
+/* Kiểm tra chuỗi khác NULL, đúng expected_length và chỉ chứa ký tự thập lục phân; trả về 1 hoặc 0. */
 static int hex_string_is_valid(const char *text, size_t expected_length)
 {
     if (text == NULL || strlen(text) != expected_length) {
@@ -60,6 +63,7 @@ static int hex_string_is_valid(const char *text, size_t expected_length)
     return 1;
 }
 
+/* So sánh hai chuỗi theo thời gian hằng để tránh tấn công kênh kề; trả về 1 nếu giống hệt, 0 nếu khác. */
 static int constant_time_equal(const char *lhs, const char *rhs, size_t length)
 {
     unsigned char difference = 0;
@@ -70,6 +74,7 @@ static int constant_time_equal(const char *lhs, const char *rhs, size_t length)
     return difference == 0;
 }
 
+/* Sinh 16 byte ngẫu nhiên và mã hóa thành application_id dạng hex 32 ký tự; trả về 0 hoặc -1. */
 int auth_application_id_generate(
     char application_id[AUTH_APPLICATION_ID_LENGTH + 1])
 {
@@ -89,6 +94,7 @@ int auth_application_id_generate(
     return 0;
 }
 
+/* Tách và xác thực yêu cầu "AUTH <app_id> <password>"; trả về 0 nếu hợp lệ, -1 nếu lỗi hoặc sai định dạng. */
 int auth_parse_request(const void *message, size_t length,
                        char application_id[AUTH_APPLICATION_ID_LENGTH + 1],
                        char password[DEVICE_PASSWORD_MAX_LEN])
@@ -131,11 +137,13 @@ int auth_parse_request(const void *message, size_t length,
     return 0;
 }
 
+/* Kiểm tra token có phải chuỗi hex đúng độ dài AUTH_TOKEN_LENGTH hay không; trả về 1 hoặc 0. */
 int auth_token_is_valid(const char *token)
 {
     return hex_string_is_valid(token, AUTH_TOKEN_LENGTH);
 }
 
+/* Thu hồi phiên cũ, đối chiếu mật khẩu và sinh token 32 byte mới nếu đúng; trả về 1 (thành công), 0 (sai), -1 (lỗi). */
 int auth_session_authenticate(struct auth_session *session,
                               const char *application_id,
                               const char *password,
@@ -171,6 +179,7 @@ int auth_session_authenticate(struct auth_session *session,
     return 1;
 }
 
+/* Đối chiếu application_id và token với phiên đang xác thực theo thời gian hằng; trả về 1 nếu hợp lệ, 0 nếu không. */
 int auth_session_validate(const struct auth_session *session,
                           const char *application_id,
                           const char *token)
@@ -186,6 +195,7 @@ int auth_session_validate(const struct auth_session *session,
            constant_time_equal(session->token, token, AUTH_TOKEN_LENGTH);
 }
 
+/* Xóa sạch trạng thái phiên, mã ứng dụng và token về 0 để vô hiệu hóa phiên. */
 void auth_session_revoke(struct auth_session *session)
 {
     if (session != NULL) {

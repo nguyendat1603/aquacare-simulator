@@ -34,12 +34,14 @@ struct client_state {
 
 static volatile sig_atomic_t stop_requested;
 
+/* Ghi nhận tín hiệu dừng (SIGINT/SIGTERM) bằng cách đặt cờ stop_requested = 1. */
 static void handle_stop_signal(int signal_number)
 {
     (void)signal_number;
     stop_requested = 1;
 }
 
+/* Chuyển socket sang chế độ không chặn (O_NONBLOCK); trả về 0 nếu thành công, -1 nếu lỗi. */
 static int set_nonblocking(int socket_fd)
 {
     int flags = fcntl(socket_fd, F_GETFL, 0);
@@ -50,6 +52,7 @@ static int set_nonblocking(int socket_fd)
     return 0;
 }
 
+/* Phân tích chuỗi số thành cổng hợp lệ (1-65535); trả về 0 nếu thành công, -1 nếu không hợp lệ. */
 static int parse_port(const char *text, uint16_t *port)
 {
     char *end = NULL;
@@ -65,6 +68,7 @@ static int parse_port(const char *text, uint16_t *port)
     return 0;
 }
 
+/* Giải phóng hàng đợi gửi, hủy parser, xóa trạng thái client và đóng socket. */
 static void clear_client(struct client_state *client, int socket_fd)
 {
     struct queued_frame *frame = client->output_head;
@@ -81,6 +85,7 @@ static void clear_client(struct client_state *client, int socket_fd)
     printf("Client disconnected (socket %d)\n", socket_fd);
 }
 
+/* Mã hóa thông điệp phản hồi và đưa vào hàng đợi gửi của client nếu còn dung lượng; trả về 0 hoặc -1. */
 static int queue_echo(struct client_state *client, const void *data,
                       uint32_t length)
 {
@@ -113,6 +118,7 @@ static int queue_echo(struct client_state *client, const void *data,
     return 0;
 }
 
+/* Đọc dữ liệu từ socket client, phân tích khung và xếp hàng echo; trả về 1 để tiếp tục giữ kết nối, 0 để đóng. */
 static int read_client(int socket_fd, struct client_state *client)
 {
     unsigned char buffer[4096];
@@ -163,6 +169,7 @@ static int read_client(int socket_fd, struct client_state *client)
     return 1;
 }
 
+/* Gửi dữ liệu từ hàng đợi đầu ra của client trong giới hạn write budget; trả về 1 để tiếp tục, 0 nếu lỗi cần đóng. */
 static int write_client(int socket_fd, struct client_state *client)
 {
     size_t budget = CLIENT_WRITE_BUDGET;
@@ -201,6 +208,7 @@ static int write_client(int socket_fd, struct client_state *client)
     return 1;
 }
 
+/* Chấp nhận toàn bộ kết nối đang chờ, đặt non-blocking và khởi tạo trạng thái client tương ứng. */
 static void accept_clients(int listener, struct client_state *clients)
 {
     for (;;) {
@@ -235,6 +243,7 @@ static void accept_clients(int listener, struct client_state *clients)
     }
 }
 
+/* Khởi tạo máy chủ TCP echo dùng select(), lắng nghe kết nối, xử lý đọc/ghi đa client và dọn dẹp khi dừng. */
 int main(int argc, char **argv)
 {
     struct client_state clients[FD_SETSIZE] = { 0 };

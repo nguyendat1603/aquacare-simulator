@@ -12,6 +12,7 @@
 #include <sys/socket.h>
 #include <unistd.h>
 
+/* Kiểm thử các hàm bật/tắt nguồn và đổi mật khẩu cơ bản của thiết bị. */
 static int test_device_power_and_password_helpers(void)
 {
     struct aquacare_device pump;
@@ -46,6 +47,7 @@ static int test_device_power_and_password_helpers(void)
     return 0;
 }
 
+/* Kiểm thử mã hóa, giải mã và từ chối dữ liệu lỗi của các lệnh điều khiển cơ bản. */
 static int test_control_codec(void)
 {
     char app_id[AUTH_APPLICATION_ID_LENGTH + 1];
@@ -162,6 +164,7 @@ static int test_control_codec(void)
     return 0;
 }
 
+/* Kiểm thử luồng điều khiển có xác thực: chặn phiên lạ/chưa đăng nhập, bật/tắt nguồn và đổi mật khẩu. */
 static int test_authenticated_execution_flow(void)
 {
     struct aquacare_device device;
@@ -277,6 +280,7 @@ static int test_authenticated_execution_flow(void)
     return 0;
 }
 
+/* Kiểm thử gửi nhận lệnh SET_POWER và phản hồi đóng khung TCP qua socketpair. */
 static int test_stream_framing_integration(void)
 {
     int sockets[2];
@@ -333,11 +337,13 @@ cleanup:
     return result;
 }
 
+/* So sánh hai số thực double với sai số cho phép 1e-6. */
 static int doubles_close(double a, double b)
 {
     return fabs(a - b) < 1e-6;
 }
 
+/* Kiểm thử lệnh cấu hình thông số cho máy bơm, máy sục khí và bộ cân bằng pH. */
 static int test_parameter_setup_commands(void)
 {
     struct aquacare_device pump;
@@ -546,6 +552,7 @@ static int test_parameter_setup_commands(void)
     return 0;
 }
 
+/* Kiểm thử lệnh SET_FEED cấu hình, cập nhật và kiểm tra giới hạn lịch cho ăn tự động. */
 static int test_auto_feeder_setup_commands(void)
 {
     struct aquacare_device feeder;
@@ -703,6 +710,7 @@ static int test_auto_feeder_setup_commands(void)
     return 0;
 }
 
+/* Kiểm thử điều khiển trực tiếp bật/tắt bơm, sục khí và lệnh cho ăn ngay FEED_NOW. */
 static int test_direct_device_controls(void)
 {
     struct aquacare_device pump;
@@ -835,6 +843,7 @@ static int test_direct_device_controls(void)
     return 0;
 }
 
+/* Kiểm thử lệnh GET_STATUS trên cả 5 loại thiết bị và giải mã lệnh GET_LOGS. */
 static int test_status_and_logs_commands(void)
 {
     struct aquacare_device devices[5];
@@ -978,6 +987,7 @@ static int test_status_and_logs_commands(void)
     return 0;
 }
 
+/* Kiểm thử trạng thái mở rộng 16 trường của PH_BALANCER, tương thích ngược 11 trường và lỗi biên. */
 static int test_ph_extended_status_and_edge_cases(void)
 {
     struct aquacare_device phb;
@@ -1065,6 +1075,7 @@ static int test_ph_extended_status_and_edge_cases(void)
     return 0;
 }
 
+/* Chạy toàn bộ các ca kiểm thử điều khiển thiết bị và đổi mật khẩu. */
 int main(void)
 {
     if (test_device_power_and_password_helpers() < 0 ||

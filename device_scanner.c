@@ -5,6 +5,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 
+/* Phân tích tham số dòng lệnh thành số hiệu cổng 1..65535 (0 thành công, -1 lỗi). */
 static int parse_port_arg(const char *text, uint16_t *out_port)
 {
     char *end = NULL;
@@ -23,6 +24,7 @@ static int parse_port_arg(const char *text, uint16_t *out_port)
     return 0;
 }
 
+/* Phân tích tham số dòng lệnh thành thời gian chờ 1..60000 ms (0 thành công, -1 lỗi). */
 static int parse_timeout_arg(const char *text, int *out_timeout)
 {
     char *end = NULL;
@@ -41,6 +43,7 @@ static int parse_timeout_arg(const char *text, int *out_timeout)
     return 0;
 }
 
+/* Hàm chính đọc tham số, quét thiết bị AquaCare trên mạng và in bảng kết quả. */
 int main(int argc, char **argv)
 {
     uint16_t discovery_port = DISCOVERY_DEFAULT_PORT;

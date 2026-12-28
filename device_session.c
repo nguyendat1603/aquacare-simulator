@@ -16,6 +16,7 @@
 #include <termios.h>
 #include <unistd.h>
 
+/* Đọc một dòng từ stdin; trả 1 nếu thành công, 0 nếu EOF, -1 nếu lỗi, -2 nếu dòng quá dài. */
 int device_session_read_fd_line(char *buffer, size_t buffer_size)
 {
     size_t pos = 0;
@@ -59,6 +60,7 @@ int device_session_read_fd_line(char *buffer, size_t buffer_size)
     return 1;
 }
 
+/* Loại bỏ khoảng trắng ở đầu và cuối chuỗi ngay tại chỗ. */
 void device_session_trim_whitespace(char *text)
 {
     size_t length;
@@ -81,6 +83,7 @@ void device_session_trim_whitespace(char *text)
     }
 }
 
+/* Tách dòng văn bản thành các token cách nhau bởi khoảng trắng và trả về số lượng token. */
 size_t device_session_split_tokens(char *line, char **tokens, size_t max_tokens)
 {
     size_t count = 0;
@@ -108,6 +111,7 @@ size_t device_session_split_tokens(char *line, char **tokens, size_t max_tokens)
     return count;
 }
 
+/* In lời nhắc và đọc mật khẩu từ stdin (ẩn ký tự khi chạy trên terminal); trả 0 nếu hợp lệ. */
 int device_session_read_password(const char *prompt,
                                  char password[DEVICE_PASSWORD_MAX_LEN])
 {
@@ -153,6 +157,7 @@ int device_session_read_password(const char *prompt,
     return result;
 }
 
+/* Gửi bản tin điều khiển tới thiết bị, nhận phản hồi, đồng bộ trạng thái và in kết quả. */
 static int send_and_print_reply(struct device_connection *connection,
                                 const void *payload,
                                 uint32_t payload_length)
@@ -245,6 +250,7 @@ static int send_and_print_reply(struct device_connection *connection,
     return 0;
 }
 
+/* Hỏi mật khẩu cũ/mới, kiểm tra xác nhận rồi gửi yêu cầu đổi mật khẩu thiết bị. */
 static int handle_password_change_command(struct device_connection *connection)
 {
     char old_pw[DEVICE_PASSWORD_MAX_LEN] = { 0 };
@@ -292,6 +298,7 @@ cleanup:
     return status;
 }
 
+/* Chuyển đổi chuỗi thành số thực hữu hạn chặt chẽ và lưu vào out_value. */
 static int parse_double_value(const char *text, double *out_value)
 {
     char *end = NULL;
@@ -310,6 +317,7 @@ static int parse_double_value(const char *text, double *out_value)
     return 0;
 }
 
+/* In lời nhắc, đọc một dòng từ stdin, cắt khoảng trắng và báo lỗi nếu rỗng. */
 static int prompt_line(const char *prompt, char *buffer, size_t buffer_size)
 {
     int rc;
@@ -324,6 +332,7 @@ static int prompt_line(const char *prompt, char *buffer, size_t buffer_size)
     return buffer[0] != '\0' ? 0 : -1;
 }
 
+/* Xử lý lệnh set-pump để cấu hình lưu lượng V và thời gian chạy T cho máy bơm. */
 static int handle_set_pump_command(struct device_connection *connection,
                                    size_t argc, char *const *argv)
 {
@@ -365,6 +374,7 @@ static int handle_set_pump_command(struct device_connection *connection,
     return send_and_print_reply(connection, request, (uint32_t)request_len);
 }
 
+/* Xử lý lệnh set-aerator để cấu hình tốc độ quay C và các khung giờ sục khí. */
 static int handle_set_aerator_command(struct device_connection *connection,
                                       size_t argc, char *const *argv)
 {
@@ -409,6 +419,7 @@ static int handle_set_aerator_command(struct device_connection *connection,
     return send_and_print_reply(connection, request, (uint32_t)request_len);
 }
 
+/* Xử lý lệnh set-ph để cấu hình lượng vôi Wca và ngưỡng pH tối thiểu cho bộ cân bằng pH. */
 static int handle_set_ph_command(struct device_connection *connection,
                                  size_t argc, char *const *argv)
 {
@@ -450,6 +461,7 @@ static int handle_set_ph_command(struct device_connection *connection,
     return send_and_print_reply(connection, request, (uint32_t)request_len);
 }
 
+/* Xử lý lệnh set-feed để cài đặt hoặc cập nhật mốc giờ cho ăn và khối lượng thức ăn Wf. */
 static int handle_set_feed_command(struct device_connection *connection,
                                    size_t argc, char *const *argv)
 {
@@ -493,6 +505,7 @@ static int handle_set_feed_command(struct device_connection *connection,
     return send_and_print_reply(connection, request, (uint32_t)request_len);
 }
 
+/* Xử lý lệnh feed-now để mô phỏng việc cho ăn ngay với khối lượng Wf chỉ định. */
 static int handle_feed_now_command(struct device_connection *connection,
                                    size_t argc, char *const *argv)
 {
@@ -527,6 +540,7 @@ static int handle_feed_now_command(struct device_connection *connection,
     return send_and_print_reply(connection, request, (uint32_t)request_len);
 }
 
+/* Xử lý lệnh status để truy vấn thông tin và thông số thiết bị sau khi xác thực. */
 static int handle_status_command(struct device_connection *connection,
                                  size_t argc)
 {
@@ -550,6 +564,7 @@ static int handle_status_command(struct device_connection *connection,
     return rc;
 }
 
+/* Xử lý lệnh logs để lấy danh sách nhật ký hoạt động gần đây của thiết bị. */
 static int handle_logs_command(struct device_connection *connection,
                                size_t argc, char *const *argv)
 {
@@ -589,6 +604,7 @@ static int handle_logs_command(struct device_connection *connection,
     return rc;
 }
 
+/* In hướng dẫn các lệnh hỗ trợ trong phiên điều khiển thiết bị. */
 static void print_command_help(void)
 {
     puts("Commands:\n"
@@ -606,6 +622,7 @@ static void print_command_help(void)
          "  quit (or press Enter)                     Disconnect");
 }
 
+/* Chạy vòng lặp tương tác điều khiển thiết bị qua phiên kết nối đã xác thực. */
 int device_session_run(struct device_connection *connection)
 {
     if (connection == NULL ||

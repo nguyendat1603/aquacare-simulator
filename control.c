@@ -9,6 +9,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+/* Kiểm tra chuỗi có đúng độ dài và chỉ gồm ký tự hexa không; trả về 1 nếu đúng, 0 nếu sai. */
 static int is_hex_string_len(const char *text, size_t expected_len)
 {
     if (text == NULL || strlen(text) != expected_len) {
@@ -22,6 +23,7 @@ static int is_hex_string_len(const char *text, size_t expected_len)
     return 1;
 }
 
+/* So sánh hai chuỗi ASCII không phân biệt hoa thường; trả về hiệu ký tự đầu tiên khác nhau (0 nếu bằng nhau). */
 static int ascii_strcasecmp(const char *lhs, const char *rhs)
 {
     while (*lhs != '\0' && *rhs != '\0') {
@@ -38,6 +40,7 @@ static int ascii_strcasecmp(const char *lhs, const char *rhs)
            (int)(unsigned char)tolower((unsigned char)*rhs);
 }
 
+/* Chuyển chuỗi trạng thái ON/OFF hoặc 1/0 thành giá trị bool; trả về 0 nếu hợp lệ, -1 nếu lỗi. */
 static int parse_power_state(const char *text, bool *out_power_on)
 {
     if (text == NULL || out_power_on == NULL) {
@@ -54,6 +57,7 @@ static int parse_power_state(const char *text, bool *out_power_on)
     return -1;
 }
 
+/* Phân tích chuỗi thành số thực double hữu hạn (không cho phép ký tự thừa); trả về 0 nếu hợp lệ, -1 nếu lỗi. */
 static int parse_strict_double(const char *text, double *out_value)
 {
     char *end = NULL;
@@ -72,6 +76,7 @@ static int parse_strict_double(const char *text, double *out_value)
     return 0;
 }
 
+/* Phân tích chuỗi chỉ gồm chữ số thành uint64_t; trả về 0 nếu hợp lệ, -1 nếu lỗi. */
 static int parse_strict_u64(const char *text, uint64_t *out_value)
 {
     char *end = NULL;
@@ -94,6 +99,7 @@ static int parse_strict_u64(const char *text, uint64_t *out_value)
     return 0;
 }
 
+/* Phân tích chuỗi số cổng TCP/UDP hợp lệ trong khoảng 1..65535; trả về 0 nếu hợp lệ, -1 nếu lỗi. */
 static int parse_strict_port(const char *text, uint16_t *out_port)
 {
     uint64_t value = 0;
@@ -105,6 +111,7 @@ static int parse_strict_port(const char *text, uint16_t *out_port)
     return 0;
 }
 
+/* Tách tiền tố khóa và phân tích phần giá trị phía sau thành double; trả về 0 nếu hợp lệ, -1 nếu lỗi. */
 static int parse_key_double(const char *field, const char *prefix,
                             double *out_value)
 {
@@ -116,17 +123,20 @@ static int parse_key_double(const char *field, const char *prefix,
     return parse_strict_double(field + prefix_len, out_value);
 }
 
+/* Kiểm tra giá trị thực hữu hạn nằm trong khoảng (min_exclusive, max_inclusive]; trả về 1 nếu đúng, 0 nếu sai. */
 static int is_open_low_range(double value, double min_exclusive,
                               double max_inclusive)
 {
     return isfinite(value) && value > min_exclusive && value <= max_inclusive;
 }
 
+/* Kiểm tra giá trị thực hữu hạn nằm trong đoạn [min_val, max_val]; trả về 1 nếu đúng, 0 nếu sai. */
 static int is_closed_range(double value, double min_val, double max_val)
 {
     return isfinite(value) && value >= min_val && value <= max_val;
 }
 
+/* Định dạng danh sách khung giờ thành chuỗi HH:MM-HH:MM phân cách bằng dấu phẩy; trả về 0 nếu thành công, -1 nếu lỗi. */
 static int format_schedule_list(const struct device_time_window *windows,
                                 size_t window_count,
                                 char *buffer,
@@ -161,6 +171,7 @@ static int format_schedule_list(const struct device_time_window *windows,
     return 0;
 }
 
+/* Định dạng danh sách lịch cho ăn thành chuỗi HH:MM@kg phân cách bằng dấu phẩy; trả về 0 nếu thành công, -1 nếu lỗi. */
 static int format_feeder_schedule_list(const struct auto_feeder_params *feeder,
                                        char *buffer,
                                        size_t buffer_size)
@@ -188,6 +199,7 @@ static int format_feeder_schedule_list(const struct auto_feeder_params *feeder,
     return 0;
 }
 
+/* Phân tích chuỗi danh sách lịch cho ăn HH:MM@kg vào struct auto_feeder_params; trả về 0 nếu hợp lệ, -1 nếu lỗi. */
 static int parse_feeder_schedule_list(const char *text,
                                       struct auto_feeder_params *feeder)
 {
@@ -231,6 +243,7 @@ static int parse_feeder_schedule_list(const char *text,
     return 0;
 }
 
+/* Sao chép chuỗi phản hồi vào bộ đệm đầu ra và cập nhật độ dài; trả về 0 nếu thành công, -1 nếu thiếu chỗ. */
 static int write_response_text(char *response, size_t response_size,
                                size_t *out_length, const char *text)
 {
@@ -247,6 +260,7 @@ static int write_response_text(char *response, size_t response_size,
     return 0;
 }
 
+/* Kiểm tra kích thước chuỗi yêu cầu đã ghi và cập nhật out_length; trả về 0 nếu hợp lệ, -1 nếu tràn bộ đệm. */
 static int finalize_request_buffer(int written, size_t buffer_size,
                                    size_t *out_length)
 {
@@ -261,6 +275,7 @@ static int finalize_request_buffer(int written, size_t buffer_size,
     return 0;
 }
 
+/* Tách chuỗi tại ký tự phân cách (không chấp nhận token rỗng) vào mảng tokens; trả về 0 nếu hợp lệ, -1 nếu lỗi. */
 static int split_delimited_tokens(char *text, char delimiter, char **tokens,
                                   size_t max_tokens, size_t *out_count)
 {
@@ -295,6 +310,7 @@ static int split_delimited_tokens(char *text, char delimiter, char **tokens,
     return 0;
 }
 
+/* Kiểm tra bộ đệm byte có khớp từ khóa lệnh ở đầu (kết thúc chuỗi hoặc dấu cách) không; trả về 1 nếu khớp, 0 nếu không. */
 static int matches_command_word(const unsigned char *bytes, size_t length,
                                 const char *cmd)
 {
@@ -306,6 +322,7 @@ static int matches_command_word(const unsigned char *bytes, size_t length,
     return length == cmd_len || bytes[cmd_len] == ' ';
 }
 
+/* Xóa trắng dữ liệu trong struct control_request. */
 void control_request_clear(struct control_request *req)
 {
     if (req != NULL) {
@@ -313,6 +330,7 @@ void control_request_clear(struct control_request *req)
     }
 }
 
+/* Đóng gói yêu cầu bật/tắt nguồn thiết bị (SET_POWER); trả về 0 nếu thành công, -1 nếu lỗi. */
 int control_build_set_power_request(const char *application_id,
                                     const char *token,
                                     bool power_on,
@@ -334,6 +352,7 @@ int control_build_set_power_request(const char *application_id,
     return finalize_request_buffer(written, buffer_size, out_length);
 }
 
+/* Đóng gói yêu cầu đổi mật khẩu thiết bị (CHANGE_PASS); trả về 0 nếu thành công, -1 nếu lỗi. */
 int control_build_change_password_request(const char *application_id,
                                           const char *token,
                                           const char *old_password,
@@ -358,6 +377,7 @@ int control_build_change_password_request(const char *application_id,
     return finalize_request_buffer(written, buffer_size, out_length);
 }
 
+/* Đóng gói yêu cầu cấu hình máy bơm nước (SET_PUMP); trả về 0 nếu thành công, -1 nếu lỗi. */
 int control_build_set_pump_request(const char *application_id,
                                    const char *token,
                                    double flow_rate_m3_per_h,
@@ -383,6 +403,7 @@ int control_build_set_pump_request(const char *application_id,
     return finalize_request_buffer(written, buffer_size, out_length);
 }
 
+/* Đóng gói yêu cầu cấu hình máy quạt nước và lịch chạy (SET_AERATOR); trả về 0 nếu thành công, -1 nếu lỗi. */
 int control_build_set_aerator_request(const char *application_id,
                                       const char *token,
                                       double speed_rpm,
@@ -410,6 +431,7 @@ int control_build_set_aerator_request(const char *application_id,
     return finalize_request_buffer(written, buffer_size, out_length);
 }
 
+/* Đóng gói yêu cầu cấu hình bộ cân bằng pH (SET_PH); trả về 0 nếu thành công, -1 nếu lỗi. */
 int control_build_set_ph_request(const char *application_id,
                                  const char *token,
                                  double lime_kg,
@@ -434,6 +456,7 @@ int control_build_set_ph_request(const char *application_id,
     return finalize_request_buffer(written, buffer_size, out_length);
 }
 
+/* Đóng gói yêu cầu cài đặt lịch cho ăn tự động (SET_FEED); trả về 0 nếu thành công, -1 nếu lỗi. */
 int control_build_set_feed_request(const char *application_id,
                                    const char *token,
                                    struct device_time_point feed_time,
@@ -460,6 +483,7 @@ int control_build_set_feed_request(const char *application_id,
     return finalize_request_buffer(written, buffer_size, out_length);
 }
 
+/* Đóng gói yêu cầu cho ăn trực tiếp ngay (FEED_NOW); trả về 0 nếu thành công, -1 nếu lỗi. */
 int control_build_feed_now_request(const char *application_id,
                                    const char *token,
                                    double feed_kg,
@@ -482,6 +506,7 @@ int control_build_feed_now_request(const char *application_id,
     return finalize_request_buffer(written, buffer_size, out_length);
 }
 
+/* Đóng gói yêu cầu truy vấn trạng thái thiết bị (GET_STATUS); trả về 0 nếu thành công, -1 nếu lỗi. */
 int control_build_get_status_request(const char *application_id,
                                      const char *token,
                                      char *buffer,
@@ -502,6 +527,7 @@ int control_build_get_status_request(const char *application_id,
     return finalize_request_buffer(written, buffer_size, out_length);
 }
 
+/* Đóng gói yêu cầu lấy nhật ký hoạt động (GET_LOGS); trả về 0 nếu thành công, -1 nếu lỗi. */
 int control_build_get_logs_request(const char *application_id,
                                    const char *token,
                                    size_t max_entries,
@@ -525,6 +551,7 @@ int control_build_get_logs_request(const char *application_id,
     return finalize_request_buffer(written, buffer_size, out_length);
 }
 
+/* Định dạng toàn bộ trạng thái thiết bị thành chuỗi phản hồi OK|STATUS|...; trả về 0 nếu thành công, -1 nếu lỗi. */
 static int format_device_status_response(const struct aquacare_device *device,
                                          char *response,
                                          size_t response_size,
@@ -637,6 +664,7 @@ static int format_device_status_response(const struct aquacare_device *device,
     return write_response_text(response, response_size, out_length, reply);
 }
 
+/* Phân tích phản hồi OK|STATUS thành struct thiết bị (mật khẩu bị ẩn); trả về 0 nếu hợp lệ, -1 nếu lỗi. */
 int control_parse_status_response(const char *response,
                                   size_t length,
                                   struct aquacare_device *out_device)
@@ -793,6 +821,7 @@ int control_parse_status_response(const char *response,
     return 0;
 }
 
+/* Kiểm tra thông điệp có bắt đầu bằng lệnh điều khiển được hỗ trợ không; trả về 1 nếu đúng, 0 nếu không. */
 int control_is_command(const void *message, size_t length)
 {
     static const char *const commands[] = {
@@ -819,6 +848,7 @@ int control_is_command(const void *message, size_t length)
     return 0;
 }
 
+/* Phân tích cú pháp chuỗi lệnh điều khiển và xác thực tham số vào struct control_request; trả về 0 nếu hợp lệ, -1 nếu lỗi. */
 int control_parse_request(const void *message,
                           size_t length,
                           struct control_request *out_req)
@@ -979,6 +1009,7 @@ cleanup:
     return result;
 }
 
+/* Xác thực phiên và thực thi yêu cầu điều khiển lên thiết bị, ghi chuỗi phản hồi; trả về 1 nếu thành công, 0 nếu từ chối nghiệp vụ, -1 nếu lỗi. */
 int control_execute_request(struct aquacare_device *device,
                             const struct auth_session *session,
                             const struct control_request *req,
@@ -1182,6 +1213,7 @@ int control_execute_request(struct aquacare_device *device,
     }
 }
 
+/* Điều phối xử lý thông điệp điều khiển: kiểm tra xác thực, phân tích lệnh và thực thi; trả về 1 nếu thành công, 0 nếu từ chối nghiệp vụ, -1 nếu lỗi. */
 int control_handle_message(struct aquacare_device *device,
                            const struct auth_session *session,
                            const void *message,

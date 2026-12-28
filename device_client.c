@@ -8,6 +8,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+/* Chuyển đổi chuỗi đối số thành số cổng TCP hợp lệ (1..65535). */
 static int parse_port(const char *text, uint16_t *port)
 {
     char *end = NULL;
@@ -23,6 +24,7 @@ static int parse_port(const char *text, uint16_t *port)
     return 0;
 }
 
+/* Điểm vào CLI client: kiểm tra tham số, đọc mật khẩu, kết nối thiết bị và chạy phiên điều khiển. */
 int main(int argc, char **argv)
 {
     struct discovered_device target;

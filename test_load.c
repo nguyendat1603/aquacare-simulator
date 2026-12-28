@@ -72,6 +72,7 @@ struct embedded_server_ctx {
     int running;
 };
 
+/* Trả về mốc thời gian đơn điệu hiện tại tính theo mili giây. */
 static double now_ms(void)
 {
     struct timespec ts;
@@ -82,6 +83,7 @@ static double now_ms(void)
     return (double)ts.tv_sec * 1000.0 + (double)ts.tv_nsec / 1000000.0;
 }
 
+/* Tạm dừng luồng hiện tại trong khoảng thời gian ms, tiếp tục chờ nếu bị ngắt bởi EINTR. */
 static void sleep_ms(unsigned int ms)
 {
     struct timespec req;
@@ -92,6 +94,7 @@ static void sleep_ms(unsigned int ms)
     }
 }
 
+/* Hàm so sánh hai số double tăng dần dùng cho qsort. */
 static int compare_double(const void *a, const void *b)
 {
     double da = *(const double *)a;
@@ -106,6 +109,7 @@ static int compare_double(const void *a, const void *b)
     return 0;
 }
 
+/* Tính giá trị phân vị thứ p từ mảng độ trễ đã được sắp xếp tăng dần. */
 static double percentile_sorted(const double *sorted, size_t count, double p)
 {
     double rank;
@@ -128,6 +132,7 @@ static double percentile_sorted(const double *sorted, size_t count, double p)
     return sorted[idx];
 }
 
+/* Chuyển chuỗi đối số dòng lệnh thành số nguyên không dấu và kiểm tra khoảng [min_val, max_val]. */
 static int parse_uint_arg(const char *text, unsigned int min_val,
                           unsigned int max_val, unsigned int *out_val)
 {
@@ -147,6 +152,7 @@ static int parse_uint_arg(const char *text, unsigned int min_val,
     return 0;
 }
 
+/* Mở kết nối TCP tới host:port với giới hạn thời gian gửi/nhận 5 giây. */
 static int connect_tcp(const char *host, uint16_t port)
 {
     int fd;
@@ -179,6 +185,7 @@ static int connect_tcp(const char *host, uint16_t port)
     return fd;
 }
 
+/* Gửi yêu cầu TCP có đóng khung, nhận phản hồi và đo độ trễ round-trip theo mili giây. */
 static int send_and_recv(int fd, const char *req, size_t req_len,
                          char **out_resp, uint32_t *out_len,
                          double *out_latency_ms)
@@ -213,6 +220,7 @@ static int send_and_recv(int fd, const char *req, size_t req_len,
     return 0;
 }
 
+/* Cập nhật bộ đếm thành công/thất bại, lưu lỗi đầu tiên và ghi mẫu độ trễ của worker. */
 static void record_sample(struct worker_result *res, int ok, double latency_ms,
                           const char *err_msg)
 {
@@ -230,6 +238,7 @@ static void record_sample(struct worker_result *res, int ok, double latency_ms,
     }
 }
 
+/* Luồng tải thực hiện INFO, AUTH và vòng lặp gửi lệnh hỗn hợp trong khi đo độ trễ. */
 static void *worker_thread_main(void *arg_ptr)
 {
     struct worker_arg *arg = (struct worker_arg *)arg_ptr;
@@ -358,6 +367,7 @@ static void *worker_thread_main(void *arg_ptr)
 
 /* ---------- Fallback embedded select() server for --self-test ---------- */
 
+/* Tìm và trả về một cổng TCP tạm thời còn trống trên loopback 127.0.0.1. */
 static int pick_ephemeral_port(uint16_t *out_port)
 {
     int fd;
@@ -382,6 +392,7 @@ static int pick_ephemeral_port(uint16_t *out_port)
     return 0;
 }
 
+/* Xử lý thông điệp AUTH, INFO, GET_LOGS và lệnh điều khiển trên máy chủ giả lập tích hợp. */
 static void embedded_handle_message(struct embedded_client *client,
                                     struct aquacare_device *device,
                                     const void *msg, uint32_t len)
@@ -442,6 +453,7 @@ static void embedded_handle_message(struct embedded_client *client,
     (void)tcp_send_message(client->fd, "ERR|UNSUPPORTED_COMMAND", 23U);
 }
 
+/* Vòng lặp select() của máy chủ TCP tích hợp phục vụ nhiều client đồng thời khi self-test. */
 static void *embedded_server_main(void *arg)
 {
     struct embedded_server_ctx *ctx = (struct embedded_server_ctx *)arg;
@@ -537,6 +549,7 @@ static void *embedded_server_main(void *arg)
     return NULL;
 }
 
+/* Tạo socket lắng nghe, khởi tạo máy bơm giả lập và chạy luồng máy chủ tích hợp. */
 static int start_embedded_server(struct embedded_server_ctx *ctx,
                                  const char *password)
 {
@@ -577,6 +590,7 @@ static int start_embedded_server(struct embedded_server_ctx *ctx,
     return 0;
 }
 
+/* Dừng luồng máy chủ TCP tích hợp, chờ join và đóng socket lắng nghe. */
 static void stop_embedded_server(struct embedded_server_ctx *ctx)
 {
     if (!ctx->running) {
@@ -588,6 +602,7 @@ static void stop_embedded_server(struct embedded_server_ctx *ctx)
     ctx->running = 0;
 }
 
+/* Fork và thực thi tiến trình ./device_server phục vụ kịch bản kiểm thử tải --self-test. */
 static pid_t spawn_device_server(uint16_t tcp_port, uint16_t udp_port,
                                  const char *password, const char *log_path)
 {
@@ -623,6 +638,7 @@ static pid_t spawn_device_server(uint16_t tcp_port, uint16_t udp_port,
     return pid;
 }
 
+/* Thử kết nối TCP lặp lại cho tới khi máy chủ sẵn sàng nhận kết nối hoặc hết timeout. */
 static int wait_for_server_ready(const char *host, uint16_t port,
                                  unsigned int timeout_ms)
 {
@@ -639,6 +655,7 @@ static int wait_for_server_ready(const char *host, uint16_t port,
     return -1;
 }
 
+/* In hướng dẫn cú pháp sử dụng và các giá trị mặc định của công cụ kiểm thử tải. */
 static void print_usage(const char *prog)
 {
     fprintf(stderr,
@@ -650,6 +667,7 @@ static void print_usage(const char *prog)
             DEFAULT_CLIENTS, DEFAULT_REQUESTS_PER_CLIENT);
 }
 
+/* Phân tích tham số, khởi chạy máy chủ nếu cần, điều phối các luồng tải và thống kê SLA. */
 int main(int argc, char **argv)
 {
     const char *host = DEFAULT_HOST;

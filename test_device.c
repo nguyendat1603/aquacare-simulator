@@ -7,11 +7,13 @@
 #include <stdlib.h>
 #include <string.h>
 
+/* So sánh hai số thực double với sai số cho phép 1e-9. */
 static int doubles_close(double a, double b)
 {
     return fabs(a - b) < 1e-9;
 }
 
+/* Kiểm thử khởi tạo thông số mặc định và tính hợp lệ cho cả 5 loại thiết bị. */
 static int test_default_initialization(void)
 {
     struct aquacare_device dev;
@@ -93,6 +95,7 @@ static int test_default_initialization(void)
     return 0;
 }
 
+/* Kiểm thử sinh 100 ID thiết bị duy nhất đúng tiền tố và xử lý lỗi bộ đệm nhỏ/loại lạ. */
 static int test_unique_id_generation(void)
 {
     enum device_type types[5] = {
@@ -136,6 +139,7 @@ static int test_unique_id_generation(void)
     return 0;
 }
 
+/* Kiểm thử khởi tạo tùy chỉnh ID/mật khẩu/tên thiết bị và từ chối các đầu vào không hợp lệ. */
 static int test_custom_init_and_negatives(void)
 {
     struct aquacare_device dev;
@@ -171,6 +175,7 @@ static int test_custom_init_and_negatives(void)
     return 0;
 }
 
+/* Kiểm thử phân tích mốc/khung thời gian và kiểm tra biên của các hàm cập nhật thông số thiết bị. */
 static int test_time_parsing_and_setters(void)
 {
     struct device_time_point tp;
@@ -285,6 +290,7 @@ static int test_time_parsing_and_setters(void)
     return 0;
 }
 
+/* Kiểm thử định dạng chuỗi tóm tắt (không lộ mật khẩu) và chuyển đổi chuỗi sang loại thiết bị. */
 static int test_summary_and_type_parsing(void)
 {
     enum device_type types[5] = {
@@ -342,6 +348,7 @@ static int test_summary_and_type_parsing(void)
     return 0;
 }
 
+/* Kiểm thử thêm/cập nhật lịch cho ăn, kích hoạt đúng một lần mỗi ngày và giới hạn/trùng lịch. */
 static int test_auto_feeder_schedule_updates_and_trigger_once(void)
 {
     struct aquacare_device feeder;
@@ -416,6 +423,7 @@ static int test_auto_feeder_schedule_updates_and_trigger_once(void)
     return 0;
 }
 
+/* Kiểm thử logic tự động rải vôi chống lặp của PH_BALANCER, tràn số và các trường hợp biên NULL/lỗi. */
 static int test_ph_balancer_auto_lime_and_edge_cases(void)
 {
     struct aquacare_device phb;
@@ -555,6 +563,7 @@ static int test_ph_balancer_auto_lime_and_edge_cases(void)
     return 0;
 }
 
+/* Chạy toàn bộ các ca kiểm thử khởi tạo và nghiệp vụ mô hình thiết bị. */
 int main(void)
 {
     if (test_default_initialization() < 0 ||

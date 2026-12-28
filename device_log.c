@@ -8,6 +8,7 @@
 #include <string.h>
 #include <time.h>
 
+/* Kiểm tra tên nhóm log dài 1-24 ký tự và chỉ gồm chữ, số, '_' hoặc '-'; trả về 1 hoặc 0. */
 static int category_is_valid(const char *category)
 {
     size_t len;
@@ -29,6 +30,7 @@ static int category_is_valid(const char *category)
     return 1;
 }
 
+/* Kiểm tra đường dẫn tệp log không rỗng, đủ ngắn và không chứa ký tự điều khiển; trả về 1 hoặc 0. */
 static int path_is_valid(const char *path)
 {
     size_t len;
@@ -50,6 +52,7 @@ static int path_is_valid(const char *path)
     return 1;
 }
 
+/* Thay thế mọi ký tự điều khiển trong chuỗi bằng dấu cách để giữ log trên một dòng. */
 static void sanitize_single_line(char *text)
 {
     for (size_t i = 0; text[i] != '\0'; ++i) {
@@ -61,6 +64,7 @@ static void sanitize_single_line(char *text)
     }
 }
 
+/* Đẩy một dòng log vào bộ đệm vòng (ghi đè mục cũ nhất khi đầy) và tăng bộ đếm tổng. */
 static void ring_push_entry(struct device_logger *logger, const char *entry)
 {
     size_t len = strlen(entry);
@@ -79,6 +83,7 @@ static void ring_push_entry(struct device_logger *logger, const char *entry)
     }
 }
 
+/* Đọc lại các dòng có sẵn trong tệp log vào bộ đệm vòng rồi đưa con trỏ về cuối tệp. */
 static void preload_existing_entries(struct device_logger *logger)
 {
     char line[DEVICE_LOG_ENTRY_MAX_LEN + 2U];
@@ -110,6 +115,7 @@ static void preload_existing_entries(struct device_logger *logger)
     (void)fseek(logger->file, 0L, SEEK_END);
 }
 
+/* Khởi tạo logger, mở tệp log theo custom_path hoặc <device_id>.log và nạp dữ liệu cũ; trả về 0 hoặc -1. */
 int device_log_open(struct device_logger *logger,
                     const char *device_id,
                     const char *custom_path)
@@ -153,6 +159,7 @@ int device_log_open(struct device_logger *logger,
     return 0;
 }
 
+/* Đóng tệp log nếu đang mở và đặt lại toàn bộ cấu trúc logger về 0. */
 void device_log_close(struct device_logger *logger)
 {
     if (logger == NULL) {
@@ -165,6 +172,7 @@ void device_log_close(struct device_logger *logger)
     memset(logger, 0, sizeof(*logger));
 }
 
+/* Tạo dòng log kèm dấu thời gian, device_id, category, lọc một dòng rồi ghi/flush ra tệp và ring buffer; trả về 0 hoặc -1. */
 int device_log_write(struct device_logger *logger,
                      const char *category,
                      const char *format, ...)
@@ -220,6 +228,7 @@ int device_log_write(struct device_logger *logger,
     return 0;
 }
 
+/* Xuất tối đa max_entries dòng log gần nhất (0 là toàn bộ) với tiêu đề OK|LOGS|<số_dòng>|<tổng>; trả về 0 hoặc -1. */
 int device_log_format_recent(const struct device_logger *logger,
                              size_t max_entries,
                              char *buffer,

@@ -25,32 +25,39 @@ struct discovered_device {
     bool is_on;
 };
 
+/* Tạo gói tin yêu cầu quét thiết bị kèm nonce (0 thành công, -1 lỗi). */
 int discovery_build_scan_request(const char *nonce,
                                  char *buffer,
                                  size_t buffer_size,
                                  size_t *out_length);
 
+/* Phân tích gói tin yêu cầu quét để trích xuất nonce (0 thành công, -1 lỗi). */
 int discovery_parse_scan_request(const char *packet,
                                  size_t packet_length,
                                  char *out_nonce,
                                  size_t nonce_size);
 
+/* Tạo gói tin phản hồi thông tin thiết bị cho yêu cầu quét (0 thành công, -1 lỗi). */
 int discovery_build_scan_response(const struct aquacare_device *device,
                                   const char *nonce,
                                   char *buffer,
                                   size_t buffer_size,
                                   size_t *out_length);
 
+/* Phân tích gói tin phản hồi và kiểm tra nonce mong đợi (0 thành công, -1 lỗi). */
 int discovery_parse_scan_response(const char *packet,
                                   size_t packet_length,
                                   const char *expected_nonce,
                                   struct discovered_device *out_device);
 
+/* Mở socket UDP lắng nghe broadcast/multicast ở chế độ non-blocking (trả về fd hoặc -1 lỗi). */
 int discovery_listener_open(uint16_t discovery_port);
 
+/* Đọc và phản hồi các gói tin quét đang chờ trên socket UDP (trả về số phản hồi hoặc -1 lỗi). */
 int discovery_listener_handle_readable(int udp_fd,
                                        const struct aquacare_device *device);
 
+/* Quét tìm thiết bị AquaCare qua UDP trong timeout_ms (trả về số thiết bị tìm thấy hoặc -1 lỗi). */
 int discovery_scan(uint16_t discovery_port,
                    int timeout_ms,
                    const char *target_ip,

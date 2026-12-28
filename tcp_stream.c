@@ -6,6 +6,7 @@
 #include <string.h>
 #include <sys/socket.h>
 
+/* Gửi lặp lại cho đến khi truyền hết length byte (tự thử lại khi gặp EINTR); trả về 0 nếu thành công, -1 nếu lỗi. */
 static int send_all(int socket_fd, const void *data, size_t length)
 {
     const unsigned char *bytes = data;
@@ -34,10 +35,7 @@ static int send_all(int socket_fd, const void *data, size_t length)
     return 0;
 }
 
-/*
- * Reads exactly length bytes. A return value of 0 is only possible when
- * allow_clean_eof is set and the peer closes before sending any bytes.
- */
+/* Đọc đúng length byte từ socket; trả về 1 nếu đủ, 0 chỉ khi allow_clean_eof bật và đối phương đóng trước byte đầu, -1 nếu lỗi. */
 static int receive_all(int socket_fd, void *data, size_t length,
                        int allow_clean_eof)
 {
@@ -66,6 +64,7 @@ static int receive_all(int socket_fd, void *data, size_t length,
     return 1;
 }
 
+/* Gửi một thông điệp có tiền tố độ dài 4 byte (big-endian) qua socket; trả về 0 nếu thành công, -1 nếu lỗi. */
 int tcp_send_message(int socket_fd, const void *data, uint32_t length)
 {
     uint32_t network_length;
@@ -89,6 +88,7 @@ int tcp_send_message(int socket_fd, const void *data, uint32_t length)
     return 0;
 }
 
+/* Đóng gói độ dài 4 byte và payload vào bộ đệm cấp phát mới (*frame do người gọi free()); trả về 0 nếu thành công, -1 nếu lỗi. */
 int tcp_encode_message(const void *data, uint32_t length, void **frame,
                        size_t *frame_length)
 {
@@ -124,6 +124,7 @@ int tcp_encode_message(const void *data, uint32_t length, void **frame,
     return 0;
 }
 
+/* Nạp byte vào bộ phân tích khung tăng dần: trả về 1 (hoàn tất một tin, *data do người gọi free()), 0 (cần thêm byte), -1 (lỗi); cập nhật *consumed. */
 int tcp_message_parser_feed(struct tcp_message_parser *parser,
                             const void *bytes, size_t byte_count,
                             size_t *consumed, void **data, uint32_t *length)
@@ -204,6 +205,7 @@ int tcp_message_parser_feed(struct tcp_message_parser *parser,
     return 0;
 }
 
+/* Giải phóng bộ đệm payload tạm của parser và xóa sạch trạng thái về 0. */
 void tcp_message_parser_destroy(struct tcp_message_parser *parser)
 {
     if (parser != NULL) {
@@ -212,6 +214,7 @@ void tcp_message_parser_destroy(struct tcp_message_parser *parser)
     }
 }
 
+/* Đọc tiêu đề độ dài rồi payload của một thông điệp: trả về 1 (thành công, *data do người gọi free()), 0 (EOF sạch), -1 (lỗi). */
 int tcp_receive_message(int socket_fd, void **data, uint32_t *length)
 {
     uint32_t network_length;

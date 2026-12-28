@@ -17,6 +17,7 @@
 #define DISCOVERY_REQ_MAGIC "AQUACARE_SCAN"
 #define DISCOVERY_RESP_MAGIC "AQUACARE_HERE"
 
+/* Kiểm tra chuỗi nonce không rỗng, đúng độ dài và chỉ gồm ký tự hợp lệ (1 hợp lệ, 0 không). */
 static int nonce_is_valid(const char *nonce)
 {
     size_t len;
@@ -38,6 +39,7 @@ static int nonce_is_valid(const char *nonce)
     return 1;
 }
 
+/* Chuyển chuỗi số nguyên thành số hiệu cổng TCP/UDP hợp lệ 1..65535 (0 thành công, -1 lỗi). */
 static int parse_u16_port(const char *text, uint16_t *out_port)
 {
     char *end = NULL;
@@ -61,6 +63,7 @@ static int parse_u16_port(const char *text, uint16_t *out_port)
     return 0;
 }
 
+/* Tách chuỗi tại chỗ theo ký tự phân cách '|' thành mảng trường (0 thành công, -1 lỗi). */
 static int split_fields(char *text, char **fields, size_t max_fields,
                         size_t *out_count)
 {
@@ -86,6 +89,7 @@ static int split_fields(char *text, char **fields, size_t max_fields,
     return 0;
 }
 
+/* Sao chép gói tin, kiểm tra ký tự NUL và cắt ký tự xuống dòng cuối (0 thành công, -1 lỗi). */
 static int prepare_packet_copy(const char *packet, size_t packet_length,
                                char *out_copy, size_t copy_size)
 {
@@ -114,6 +118,7 @@ static int prepare_packet_copy(const char *packet, size_t packet_length,
     return 0;
 }
 
+/* Đặt cờ O_NONBLOCK cho file descriptor (0 thành công, -1 lỗi). */
 static int set_nonblocking_fd(int fd)
 {
     int flags = fcntl(fd, F_GETFL, 0);
@@ -124,6 +129,7 @@ static int set_nonblocking_fd(int fd)
     return 0;
 }
 
+/* Sinh chuỗi nonce hex ngẫu nhiên 8 ký tự từ /dev/urandom hoặc bộ sinh dự phòng. */
 static void generate_random_nonce(char *out_nonce, size_t out_size)
 {
     static uint32_t counter = 0;
@@ -159,6 +165,7 @@ static void generate_random_nonce(char *out_nonce, size_t out_size)
     snprintf(out_nonce, out_size, "%08x", value);
 }
 
+/* Lấy thời gian đơn điệu hiện tại theo mili giây (trả về -1 nếu lỗi). */
 static int64_t monotonic_ms(void)
 {
     struct timespec ts;
@@ -169,6 +176,7 @@ static int64_t monotonic_ms(void)
     return (int64_t)ts.tv_sec * 1000LL + (int64_t)(ts.tv_nsec / 1000000L);
 }
 
+/* Tạo gói tin yêu cầu quét thiết bị kèm nonce (0 thành công, -1 lỗi). */
 int discovery_build_scan_request(const char *nonce,
                                  char *buffer,
                                  size_t buffer_size,
@@ -196,6 +204,7 @@ int discovery_build_scan_request(const char *nonce,
     return 0;
 }
 
+/* Phân tích gói tin yêu cầu quét để trích xuất nonce (0 thành công, -1 lỗi). */
 int discovery_parse_scan_request(const char *packet,
                                  size_t packet_length,
                                  char *out_nonce,
@@ -243,6 +252,7 @@ int discovery_parse_scan_request(const char *packet,
     return 0;
 }
 
+/* Tạo gói tin phản hồi thông tin thiết bị cho yêu cầu quét (0 thành công, -1 lỗi). */
 int discovery_build_scan_response(const struct aquacare_device *device,
                                   const char *nonce,
                                   char *buffer,
@@ -277,6 +287,7 @@ int discovery_build_scan_response(const struct aquacare_device *device,
     return 0;
 }
 
+/* Phân tích gói tin phản hồi và kiểm tra nonce mong đợi (0 thành công, -1 lỗi). */
 int discovery_parse_scan_response(const char *packet,
                                   size_t packet_length,
                                   const char *expected_nonce,
@@ -337,6 +348,7 @@ int discovery_parse_scan_response(const char *packet,
     return 0;
 }
 
+/* Mở socket UDP, tham gia nhóm multicast và đặt non-blocking (trả về fd hoặc -1 lỗi). */
 int discovery_listener_open(uint16_t discovery_port)
 {
     int udp_fd;
@@ -390,6 +402,7 @@ int discovery_listener_open(uint16_t discovery_port)
     return udp_fd;
 }
 
+/* Đọc tối đa 64 gói tin quét đang chờ và gửi phản hồi (trả về số phản hồi hoặc -1 lỗi). */
 int discovery_listener_handle_readable(int udp_fd,
                                        const struct aquacare_device *device)
 {
@@ -442,6 +455,7 @@ int discovery_listener_handle_readable(int udp_fd,
     return replies_sent;
 }
 
+/* Gửi gói tin dò UDP đến địa chỉ IP và cổng chỉ định (0 thành công, -1 lỗi). */
 static int send_probe_to_addr(int udp_fd, const char *ip_str, uint16_t port,
                               const char *packet, size_t packet_len)
 {
@@ -467,6 +481,7 @@ static int send_probe_to_addr(int udp_fd, const char *ip_str, uint16_t port,
     }
 }
 
+/* Gửi gói tin dò tới IP đích hoặc tự động multicast/broadcast (0 nếu có ít nhất 1 thành công, -1 lỗi). */
 static int send_scan_probes(int udp_fd, uint16_t discovery_port,
                             const char *target_ip,
                             const char *packet, size_t packet_len)
@@ -492,6 +507,7 @@ static int send_scan_probes(int udp_fd, uint16_t discovery_port,
     return successes > 0 ? 0 : -1;
 }
 
+/* Kiểm tra mã ID thiết bị đã có trong mảng kết quả chưa (1 có, 0 chưa). */
 static int results_contains_id(const struct discovered_device *results,
                                size_t count, const char *id)
 {
@@ -503,6 +519,7 @@ static int results_contains_id(const struct discovered_device *results,
     return 0;
 }
 
+/* Quét tìm thiết bị AquaCare qua UDP trong timeout_ms (trả về số thiết bị tìm thấy hoặc -1 lỗi). */
 int discovery_scan(uint16_t discovery_port,
                    int timeout_ms,
                    const char *target_ip,

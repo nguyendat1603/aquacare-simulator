@@ -82,12 +82,14 @@ struct cli_overrides {
 
 static volatile sig_atomic_t stop_requested;
 
+/* Bộ xử lý tín hiệu SIGINT/SIGTERM để đặt cờ dừng máy chủ thiết bị. */
 static void handle_stop_signal(int signal_number)
 {
     (void)signal_number;
     stop_requested = 1;
 }
 
+/* Bật chế độ không chặn (O_NONBLOCK) cho socket; trả về 0 nếu thành công, -1 nếu lỗi. */
 static int set_nonblocking(int socket_fd)
 {
     int flags = fcntl(socket_fd, F_GETFL, 0);
@@ -98,6 +100,7 @@ static int set_nonblocking(int socket_fd)
     return 0;
 }
 
+/* Phân tích chuỗi số cổng hợp lệ trong khoảng 1..65535; trả về 0 nếu hợp lệ, -1 nếu lỗi. */
 static int parse_port(const char *text, uint16_t *port)
 {
     char *end = NULL;
@@ -116,6 +119,7 @@ static int parse_port(const char *text, uint16_t *port)
     return 0;
 }
 
+/* Phân tích đối số dòng lệnh thành số thực double hữu hạn; trả về 0 nếu hợp lệ, -1 nếu lỗi. */
 static int parse_double_arg(const char *text, double *out_value)
 {
     char *end = NULL;
@@ -133,6 +137,7 @@ static int parse_double_arg(const char *text, double *out_value)
     return 0;
 }
 
+/* Phân tích danh sách khung giờ chạy máy quạt nước từ đối số dòng lệnh; trả về 0 nếu hợp lệ, -1 nếu lỗi. */
 static int parse_schedule_list(const char *text,
                                struct device_time_window *windows,
                                size_t *out_count)
@@ -141,6 +146,7 @@ static int parse_schedule_list(const char *text,
                                          out_count);
 }
 
+/* Phân tích danh sách mốc giờ cho ăn (HH:MM,...) từ đối số dòng lệnh; trả về 0 nếu hợp lệ, -1 nếu lỗi. */
 static int parse_feed_time_list(const char *text,
                                 struct device_time_point *times,
                                 size_t *out_count)
@@ -175,6 +181,7 @@ static int parse_feed_time_list(const char *text,
     return 0;
 }
 
+/* In hướng dẫn sử dụng và danh sách tùy chọn dòng lệnh ra stderr. */
 static void print_usage(const char *program_name)
 {
     fprintf(stderr,
@@ -202,6 +209,7 @@ static void print_usage(const char *program_name)
             (unsigned int)DEVICE_DEFAULT_DISCOVERY_PORT);
 }
 
+/* Lấy giá trị đi kèm của một cờ dòng lệnh và tăng chỉ số; trả về NULL nếu thiếu giá trị. */
 static const char *require_arg_value(int argc, char **argv, int *index,
                                      const char *flag)
 {
@@ -213,6 +221,7 @@ static const char *require_arg_value(int argc, char **argv, int *index,
     return argv[*index];
 }
 
+/* Phân tích toàn bộ tham số dòng lệnh vào struct cli_overrides; trả về 0 nếu hợp lệ, 1 nếu in --help, -1 nếu lỗi. */
 static int parse_cli(int argc, char **argv, struct cli_overrides *opts)
 {
     memset(opts, 0, sizeof(*opts));
@@ -365,6 +374,7 @@ static int parse_cli(int argc, char **argv, struct cli_overrides *opts)
     return 0;
 }
 
+/* Khởi tạo thiết bị mặc định, áp dụng các tùy chọn ghi đè từ CLI và kiểm tra hợp lệ; trả về 0 nếu thành công, -1 nếu lỗi. */
 static int apply_cli_overrides(struct aquacare_device *device,
                                const struct cli_overrides *opts)
 {
@@ -449,6 +459,7 @@ static int apply_cli_overrides(struct aquacare_device *device,
     return 0;
 }
 
+/* Giải phóng hàng đợi phản hồi, hủy bộ phân tích/phiên xác thực, đóng socket và ghi log ngắt kết nối client. */
 static void clear_client(struct client_state *client, int socket_fd,
                          struct device_logger *logger)
 {
@@ -470,6 +481,7 @@ static void clear_client(struct client_state *client, int socket_fd,
                            "TCP client disconnected (socket %d)", socket_fd);
 }
 
+/* Đóng gói frame và thêm thông điệp phản hồi vào hàng đợi gửi của client; trả về 0 nếu thành công, -1 nếu lỗi. */
 static int queue_reply(struct client_state *client, const void *data,
                        uint32_t length)
 {
@@ -502,6 +514,7 @@ static int queue_reply(struct client_state *client, const void *data,
     return 0;
 }
 
+/* Đánh giá điều kiện rải vôi tự động cho bộ cân bằng pH và ghi log nếu đã rải. */
 static void maybe_run_ph_auto_lime(struct aquacare_device *device,
                                    struct device_logger *logger)
 {
@@ -529,6 +542,7 @@ static void maybe_run_ph_auto_lime(struct aquacare_device *device,
     }
 }
 
+/* Xử lý một lệnh TCP từ client (AUTH, PING, INFO, GET_LOGS và các lệnh điều khiển) và xếp phản hồi; trả về 0 nếu thành công, -1 nếu lỗi nghiêm trọng. */
 static int handle_tcp_command(struct client_state *client,
                               struct aquacare_device *device,
                               struct device_logger *logger,
@@ -780,6 +794,7 @@ static int handle_tcp_command(struct client_state *client,
                        (uint32_t)(sizeof(unsupported) - 1U));
 }
 
+/* Đọc dữ liệu TCP không chặn từ client, tách khung thông điệp và chuyển sang hàm xử lý lệnh; trả về 1 nếu tiếp tục, 0 nếu cần đóng kết nối. */
 static int read_client(int socket_fd, struct client_state *client,
                        struct aquacare_device *device,
                        struct device_logger *logger)
@@ -835,6 +850,7 @@ static int read_client(int socket_fd, struct client_state *client,
     return 1;
 }
 
+/* Gửi các frame đang chờ trong hàng đợi của client trong giới hạn CLIENT_WRITE_BUDGET; trả về 1 nếu tiếp tục, 0 nếu lỗi kết nối. */
 static int write_client(int socket_fd, struct client_state *client)
 {
     size_t budget = CLIENT_WRITE_BUDGET;
@@ -873,6 +889,7 @@ static int write_client(int socket_fd, struct client_state *client)
     return 1;
 }
 
+/* Chấp nhận tất cả kết nối TCP mới đang chờ, thiết lập không chặn và đăng ký vào mảng clients. */
 static void accept_clients(int listener, struct client_state *clients,
                            struct device_logger *logger)
 {
@@ -912,6 +929,7 @@ static void accept_clients(int listener, struct client_state *clients,
     }
 }
 
+/* Kiểm tra và mô phỏng tác vụ cho ăn tự động theo lịch nếu đến giờ; trả về 0 nếu thành công, -1 nếu lỗi thời gian. */
 static int simulate_scheduled_feeding(
     const struct aquacare_device *device,
     int last_fed_day[DEVICE_MAX_FEED_TIMES],
@@ -966,6 +984,7 @@ static int simulate_scheduled_feeding(
     return 0;
 }
 
+/* Tạo, cấu hình không chặn, bind và listen socket TCP trên cổng chỉ định; trả về fd nếu thành công, -1 nếu lỗi. */
 static int open_tcp_listener(uint16_t port)
 {
     int listener;
@@ -1004,6 +1023,7 @@ static int open_tcp_listener(uint16_t port)
     return listener;
 }
 
+/* Điểm vào chính của máy chủ thiết bị: khởi tạo cấu hình/log/socket và chạy vòng lặp select() xử lý TCP, UDP discovery và lịch tự động. */
 int main(int argc, char **argv)
 {
     struct cli_overrides opts;

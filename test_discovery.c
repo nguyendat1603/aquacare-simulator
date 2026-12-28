@@ -22,6 +22,7 @@ struct listener_worker {
     int error;
 };
 
+/* Luồng lắng nghe UDP bằng select() và phản hồi các gói tin quét cho các thiết bị giả lập. */
 static void *listener_thread_main(void *arg)
 {
     struct listener_worker *worker = arg;
@@ -65,6 +66,7 @@ static void *listener_thread_main(void *arg)
     return NULL;
 }
 
+/* Khởi tạo thiết bị giả lập, mở các socket UDP discovery và ống dừng cho luồng lắng nghe. */
 static int start_worker(struct listener_worker *worker,
                         const enum device_type *types,
                         size_t count,
@@ -108,6 +110,7 @@ fail:
     return -1;
 }
 
+/* Đóng toàn bộ socket UDP và pipe dừng của luồng lắng nghe giả lập. */
 static void abort_worker(struct listener_worker *worker)
 {
     for (size_t i = 0; i < worker->count; ++i) {
@@ -117,6 +120,7 @@ static void abort_worker(struct listener_worker *worker)
     close(worker->stop_pipe[1]);
 }
 
+/* Gửi tín hiệu dừng qua pipe, chờ luồng lắng nghe kết thúc và giải phóng tài nguyên. */
 static int stop_worker(struct listener_worker *worker, pthread_t thread)
 {
     char byte = 'x';
@@ -128,6 +132,7 @@ static int stop_worker(struct listener_worker *worker, pthread_t thread)
     return worker->error ? -1 : 0;
 }
 
+/* Kiểm thử đóng gói, giải mã và từ chối các gói tin yêu cầu/phản hồi quét không hợp lệ. */
 static int test_packet_codec(void)
 {
     char req[DISCOVERY_MAX_PACKET_SIZE + 1];
@@ -230,6 +235,7 @@ static int test_packet_codec(void)
     return 0;
 }
 
+/* Kiểm thử quét thực tế qua UDP loopback tìm thấy chính xác một thiết bị đang chạy. */
 static int test_live_single_device_scan(void)
 {
     static const enum device_type types[1] = { DEVICE_TYPE_ENV_SENSOR };
@@ -263,6 +269,7 @@ static int test_live_single_device_scan(void)
     return 0;
 }
 
+/* Kiểm thử quét tìm đồng thời cả 5 loại thiết bị cùng lắng nghe trên một cổng UDP. */
 static int test_live_five_devices_same_port_scan(void)
 {
     static const enum device_type types[5] = {
@@ -317,6 +324,7 @@ static int test_live_five_devices_same_port_scan(void)
     return 0;
 }
 
+/* Kiểm thử khả năng chịu gói rác, timeout mạng trống và các trường hợp tham số API lỗi. */
 static int test_malformed_packet_resilience_and_empty_timeout(void)
 {
     static const enum device_type types[1] = { DEVICE_TYPE_AUTO_FEEDER };
@@ -411,6 +419,7 @@ static int test_malformed_packet_resilience_and_empty_timeout(void)
     return 0;
 }
 
+/* Chạy toàn bộ các ca kiểm thử cơ chế phát hiện thiết bị qua UDP. */
 int main(void)
 {
     if (test_packet_codec() < 0 ||

@@ -22,16 +22,20 @@ struct device_logger {
     uint64_t total_logged;
 };
 
+/* Mở tệp nhật ký cho thiết bị (mặc định <device_id>.log) và nạp sẵn các dòng cũ vào ring buffer; trả về 0 hoặc -1. */
 int device_log_open(struct device_logger *logger,
                     const char *device_id,
                     const char *custom_path);
 
+/* Đóng tệp nhật ký đang mở và xóa sạch trạng thái logger. */
 void device_log_close(struct device_logger *logger);
 
+/* Ghi một dòng nhật ký có dấu thời gian, mã thiết bị và nhóm vào tệp và ring buffer; trả về 0 hoặc -1. */
 int device_log_write(struct device_logger *logger,
                      const char *category,
                      const char *format, ...);
 
+/* Định dạng tối đa max_entries bản ghi gần nhất (0 là tất cả) theo chuẩn OK|LOGS vào buffer; trả về 0 hoặc -1. */
 int device_log_format_recent(const struct device_logger *logger,
                              size_t max_entries,
                              char *buffer,

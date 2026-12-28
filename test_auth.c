@@ -15,6 +15,7 @@ struct concurrent_auth_args {
     int result;
 };
 
+/* Kiểm thử tạo ID ứng dụng, xác thực mật khẩu, kiểm tra token và thu hồi phiên. */
 static int test_authentication_and_token_validation(void)
 {
     struct auth_session session = { 0 };
@@ -70,6 +71,7 @@ static int test_authentication_and_token_validation(void)
     return 0;
 }
 
+/* Kiểm thử tách và phân tích gói tin AUTH bị phân mảnh qua bộ phân tích TCP. */
 static int test_fragmented_auth_request(void)
 {
     struct tcp_message_parser parser = { 0 };
@@ -129,6 +131,7 @@ cleanup:
     return result;
 }
 
+/* Luồng phụ tạo ID ứng dụng, xác thực phiên độc lập và ghi nhận kết quả. */
 static void *authenticate_concurrently(void *argument)
 {
     struct concurrent_auth_args *args = argument;
@@ -146,6 +149,7 @@ static void *authenticate_concurrently(void *argument)
     return NULL;
 }
 
+/* Kiểm thử nhiều luồng xác thực đồng thời tạo ra các phiên và token tách biệt. */
 static int test_independent_concurrent_sessions(void)
 {
     struct concurrent_auth_args args[CONCURRENT_SESSIONS] = { 0 };
@@ -194,6 +198,7 @@ cleanup:
     return result;
 }
 
+/* Kiểm thử các trường hợp đầu vào sai, biên độ và gói tin AUTH không hợp lệ. */
 static int test_negative_and_boundary_cases(void)
 {
     struct auth_session session = { 0 };
@@ -265,6 +270,7 @@ static int test_negative_and_boundary_cases(void)
     return 0;
 }
 
+/* Chạy toàn bộ các ca kiểm thử xác thực và quản lý phiên. */
 int main(void)
 {
     if (test_authentication_and_token_validation() < 0 ||

@@ -12,6 +12,7 @@
 #include <time.h>
 #include <unistd.h>
 
+/* So sánh hai chuỗi ASCII không phân biệt hoa thường. */
 static int ascii_strcasecmp(const char *lhs, const char *rhs)
 {
     while (*lhs != '\0' && *rhs != '\0') {
@@ -28,22 +29,26 @@ static int ascii_strcasecmp(const char *lhs, const char *rhs)
            (int)(unsigned char)tolower((unsigned char)*rhs);
 }
 
+/* Kiểm tra mã loại thiết bị có nằm trong phạm vi hỗ trợ hay không. */
 static int is_known_device_type(enum device_type type)
 {
     return type >= DEVICE_TYPE_ENV_SENSOR && type <= DEVICE_TYPE_AUTO_FEEDER;
 }
 
+/* Kiểm tra số thực hữu hạn nằm trong đoạn đóng [min_val, max_val]. */
 static int is_finite_closed_range(double value, double min_val, double max_val)
 {
     return isfinite(value) && value >= min_val && value <= max_val;
 }
 
+/* Kiểm tra số thực hữu hạn nằm trong nửa khoảng (min_exclusive, max_inclusive]. */
 static int is_finite_open_low_range(double value, double min_exclusive,
                                     double max_inclusive)
 {
     return isfinite(value) && value > min_exclusive && value <= max_inclusive;
 }
 
+/* Sao chép chuỗi có kiểm tra giới hạn kích thước bộ đệm đích (0 thành công, -1 lỗi). */
 static int copy_bounded_string(char *dst, size_t dst_size, const char *src)
 {
     size_t len;
@@ -59,6 +64,7 @@ static int copy_bounded_string(char *dst, size_t dst_size, const char *src)
     return 0;
 }
 
+/* Định dạng và nối thêm chuỗi vào bộ đệm tại vị trí offset (0 thành công, -1 lỗi). */
 static int append_fmt(char *buffer, size_t buffer_size, size_t *offset,
                       const char *format, ...)
 {
@@ -85,6 +91,7 @@ static int append_fmt(char *buffer, size_t buffer_size, size_t *offset,
     return 0;
 }
 
+/* Chuyển mã loại thiết bị sang chuỗi định danh giao thức (ví dụ "ENV_SENSOR"). */
 const char *device_type_to_string(enum device_type type)
 {
     switch (type) {
@@ -103,6 +110,7 @@ const char *device_type_to_string(enum device_type type)
     }
 }
 
+/* Lấy tên hiển thị tiếng Anh tương ứng với loại thiết bị. */
 const char *device_type_display_name(enum device_type type)
 {
     switch (type) {
@@ -121,6 +129,7 @@ const char *device_type_display_name(enum device_type type)
     }
 }
 
+/* Lấy tiền tố mã ID theo loại thiết bị, trả về NULL nếu không hợp lệ. */
 const char *device_type_id_prefix(enum device_type type)
 {
     switch (type) {
@@ -139,6 +148,7 @@ const char *device_type_id_prefix(enum device_type type)
     }
 }
 
+/* Phân tích chuỗi loại thiết bị sang enum device_type (0 thành công, -1 lỗi). */
 int device_type_from_string(const char *text, enum device_type *out_type)
 {
     if (text == NULL || out_type == NULL || text[0] == '\0') {
@@ -175,6 +185,7 @@ int device_type_from_string(const char *text, enum device_type *out_type)
     return -1;
 }
 
+/* Kiểm tra tính hợp lệ của ID thiết bị (1 hợp lệ, 0 không hợp lệ). */
 int device_id_is_valid(const char *id)
 {
     size_t len;
@@ -196,6 +207,7 @@ int device_id_is_valid(const char *id)
     return 1;
 }
 
+/* Kiểm tra mật khẩu không rỗng, đủ giới hạn và chỉ chứa ký tự in được khác '|'. */
 int device_password_is_valid(const char *password)
 {
     size_t len;
@@ -217,6 +229,7 @@ int device_password_is_valid(const char *password)
     return 1;
 }
 
+/* Kiểm tra tên thiết bị hợp lệ (1 hợp lệ, 0 không hợp lệ). */
 int device_name_is_valid(const char *name)
 {
     size_t len;
@@ -238,11 +251,13 @@ int device_name_is_valid(const char *name)
     return 1;
 }
 
+/* Kiểm tra mốc thời gian giờ (0..23) và phút (0..59) hợp lệ. */
 int device_time_point_is_valid(struct device_time_point point)
 {
     return point.hour <= 23U && point.minute <= 59U;
 }
 
+/* Kiểm tra khoảng thời gian hợp lệ với thời điểm bắt đầu nhỏ hơn kết thúc. */
 int device_time_window_is_valid(struct device_time_window window)
 {
     unsigned int start_minutes;
@@ -259,6 +274,7 @@ int device_time_window_is_valid(struct device_time_window window)
     return start_minutes < end_minutes;
 }
 
+/* Phân tích chuỗi "HH:MM" sang struct device_time_point (0 thành công, -1 lỗi). */
 int device_parse_time_point(const char *text, struct device_time_point *out_point)
 {
     unsigned int hour;
@@ -287,6 +303,7 @@ int device_parse_time_point(const char *text, struct device_time_point *out_poin
     return 0;
 }
 
+/* Phân tích chuỗi "HH:MM-HH:MM" sang struct device_time_window (0 thành công, -1 lỗi). */
 int device_parse_time_window(const char *text, struct device_time_window *out_window)
 {
     char start_buf[6];
@@ -311,6 +328,7 @@ int device_parse_time_window(const char *text, struct device_time_window *out_wi
     return 0;
 }
 
+/* Phân tích danh sách khoảng thời gian phân tách bởi dấu phẩy (0 thành công, -1 lỗi). */
 int device_parse_time_window_list(const char *text,
                                   struct device_time_window *windows,
                                   size_t max_windows,
@@ -351,6 +369,7 @@ int device_parse_time_window_list(const char *text,
     return 0;
 }
 
+/* Đọc số ngẫu nhiên 32-bit từ /dev/urandom hoặc sinh dự phòng theo thời gian và PID. */
 static uint32_t read_random_u32(void)
 {
     static uint32_t fallback_counter = 0;
@@ -388,6 +407,7 @@ static uint32_t read_random_u32(void)
     return mixed;
 }
 
+/* Sinh ngẫu nhiên mã ID thiết bị duy nhất theo tiền tố loại (0 thành công, -1 lỗi). */
 int device_generate_id(enum device_type type, char *out_id, size_t out_size)
 {
     static uint32_t sequence = 0;
@@ -411,6 +431,7 @@ int device_generate_id(enum device_type type, char *out_id, size_t out_size)
     return 0;
 }
 
+/* Gán trạng thái bật/tắt và các thông số mặc định theo từng loại thiết bị. */
 static void set_type_defaults(struct aquacare_device *device)
 {
     switch (device->type) {
@@ -460,6 +481,7 @@ static void set_type_defaults(struct aquacare_device *device)
     }
 }
 
+/* Khởi tạo thiết bị với cấu hình mặc định, ID, mật khẩu và cổng TCP (0 thành công, -1 lỗi). */
 int device_init_default(struct aquacare_device *device,
                         enum device_type type,
                         const char *custom_id,
@@ -500,6 +522,7 @@ int device_init_default(struct aquacare_device *device,
     return 0;
 }
 
+/* Cập nhật tên thiết bị sau khi kiểm tra hợp lệ (0 thành công, -1 lỗi). */
 int device_set_name(struct aquacare_device *device, const char *name)
 {
     if (device == NULL || !device_name_is_valid(name)) {
@@ -509,6 +532,7 @@ int device_set_name(struct aquacare_device *device, const char *name)
     return copy_bounded_string(device->name, sizeof(device->name), name);
 }
 
+/* Bật/tắt thiết bị và reset cờ châm vôi khi tắt pH balancer (0 thành công, -1 lỗi). */
 int device_set_power(struct aquacare_device *device, bool is_on)
 {
     if (device == NULL || device_validate(device) < 0) {
@@ -522,6 +546,7 @@ int device_set_power(struct aquacare_device *device, bool is_on)
     return 0;
 }
 
+/* Đổi mật khẩu thiết bị với phép so sánh thời gian hằng (1 thành công, 0 sai mật khẩu cũ, -1 lỗi). */
 int device_change_password(struct aquacare_device *device,
                            const char *old_password,
                            const char *new_password)
@@ -559,6 +584,7 @@ int device_change_password(struct aquacare_device *device,
     return 1;
 }
 
+/* Cập nhật thông số độ mặn, oxy hòa tan và pH cho cảm biến môi trường (0 thành công, -1 lỗi). */
 int device_set_env_sensor_params(struct aquacare_device *device,
                                  double salinity_ppt,
                                  double oxygen_mg_l,
@@ -577,6 +603,7 @@ int device_set_env_sensor_params(struct aquacare_device *device,
     return 0;
 }
 
+/* Cập nhật lưu lượng và thời gian chạy cho máy bơm nước (0 thành công, -1 lỗi). */
 int device_set_water_pump_params(struct aquacare_device *device,
                                  double flow_rate_m3_per_h,
                                  double duration_hours)
@@ -592,6 +619,7 @@ int device_set_water_pump_params(struct aquacare_device *device,
     return 0;
 }
 
+/* Cập nhật tốc độ quay và danh sách khung giờ cho máy sục khí (0 thành công, -1 lỗi). */
 int device_set_aerator_params(struct aquacare_device *device,
                               double speed_rpm,
                               const struct device_time_window *windows,
@@ -620,6 +648,7 @@ int device_set_aerator_params(struct aquacare_device *device,
     return 0;
 }
 
+/* Cập nhật lượng vôi, ngưỡng pH tối thiểu và pH hiện tại cho máy cân bằng pH (0 thành công, -1 lỗi). */
 int device_set_ph_balancer_params(struct aquacare_device *device,
                                   double lime_kg,
                                   double ph_min,
@@ -638,6 +667,7 @@ int device_set_ph_balancer_params(struct aquacare_device *device,
     return 0;
 }
 
+/* Đánh giá và tự động châm vôi khi pH thấp (1 đã châm, 0 không châm, -1 lỗi). */
 int device_ph_balancer_evaluate_auto_lime(struct aquacare_device *device)
 {
     struct ph_balancer_params *ph;
@@ -676,6 +706,7 @@ int device_ph_balancer_evaluate_auto_lime(struct aquacare_device *device)
     return 1;
 }
 
+/* Cập nhật lượng thức ăn và danh sách giờ cho ăn không trùng lặp (0 thành công, -1 lỗi). */
 int device_set_auto_feeder_params(struct aquacare_device *device,
                                   double feed_kg,
                                   const struct device_time_point *times,
@@ -719,6 +750,7 @@ int device_set_auto_feeder_params(struct aquacare_device *device,
     return 0;
 }
 
+/* Thêm mới hoặc cập nhật lượng thức ăn tại một mốc giờ cho ăn (0 thành công, -1 lỗi). */
 int device_set_auto_feeder_schedule(struct aquacare_device *device,
                                     struct device_time_point time,
                                     double feed_kg)
@@ -755,6 +787,7 @@ int device_set_auto_feeder_schedule(struct aquacare_device *device,
     return 0;
 }
 
+/* Kiểm tra xem có lịch cho ăn đến hạn trong ngày chưa chạy không (1 đến hạn, 0 chưa, -1 lỗi). */
 int device_auto_feeder_schedule_due(
     const struct aquacare_device *device,
     struct device_time_point now,
@@ -784,6 +817,7 @@ int device_auto_feeder_schedule_due(
     return 0;
 }
 
+/* Thực hiện cho ăn thủ công ngay lập tức và tăng bộ đếm (0 thành công, -1 lỗi). */
 int device_auto_feeder_feed_now(struct aquacare_device *device,
                                 double feed_kg)
 {
@@ -802,6 +836,7 @@ int device_auto_feeder_feed_now(struct aquacare_device *device,
     return 0;
 }
 
+/* Kiểm tra toàn bộ trường dữ liệu và thông số thiết bị có hợp lệ không (0 hợp lệ, -1 lỗi). */
 int device_validate(const struct aquacare_device *device)
 {
     if (device == NULL || !is_known_device_type(device->type) ||
@@ -913,6 +948,7 @@ int device_validate(const struct aquacare_device *device)
     }
 }
 
+/* Định dạng thông tin tóm tắt thiết bị thành chuỗi văn bản vào bộ đệm (0 thành công, -1 lỗi). */
 int device_format_summary(const struct aquacare_device *device,
                           char *buffer,
                           size_t buffer_size)
@@ -1027,6 +1063,7 @@ int device_format_summary(const struct aquacare_device *device,
     }
 }
 
+/* In thông tin tóm tắt thiết bị ra luồng stream (mặc định stdout nếu NULL). */
 void device_print_info(const struct aquacare_device *device, FILE *stream)
 {
     char buffer[1024];

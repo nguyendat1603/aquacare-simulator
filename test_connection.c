@@ -38,6 +38,7 @@ struct mock_server {
     int error;
 };
 
+/* Gửi toàn bộ dữ liệu qua socket TCP, tự động lặp lại khi gửi thiếu hoặc bị ngắt EINTR. */
 static int send_all(int socket_fd, const void *data, size_t length)
 {
     const unsigned char *bytes = data;
@@ -63,6 +64,7 @@ static int send_all(int socket_fd, const void *data, size_t length)
     return 0;
 }
 
+/* Mã hóa thông điệp TCP và gửi thành 2 mảnh cách nhau 20ms để giả lập phân mảnh. */
 static int send_fragmented_message(int socket_fd, const void *data,
                                    uint32_t length)
 {
@@ -83,6 +85,7 @@ static int send_fragmented_message(int socket_fd, const void *data,
     return result;
 }
 
+/* Xử lý một kết nối trên máy chủ giả lập: trả INFO, xác thực AUTH và tùy chọn ngắt kết nối. */
 static void *mock_client_main(void *argument)
 {
     struct mock_connection_args *args = argument;
@@ -155,6 +158,7 @@ cleanup:
     return NULL;
 }
 
+/* Luồng máy chủ giả lập chấp nhận số kết nối dự kiến và tạo luồng xử lý từng client. */
 static void *mock_server_main(void *argument)
 {
     struct mock_server *server = argument;
@@ -186,6 +190,7 @@ static void *mock_server_main(void *argument)
     return NULL;
 }
 
+/* Khởi tạo thiết bị giả lập, mở socket TCP loopback và khởi chạy luồng máy chủ kiểm thử. */
 static int mock_server_start(struct mock_server *server,
                              const char *device_id,
                              size_t expected_connections,
@@ -241,12 +246,14 @@ static int mock_server_start(struct mock_server *server,
     return 0;
 }
 
+/* Chờ luồng máy chủ giả lập kết thúc và trả về trạng thái lỗi nếu có. */
 static int mock_server_join(struct mock_server *server)
 {
     pthread_join(server->thread, NULL);
     return server->error ? -1 : 0;
 }
 
+/* Điền thông tin thiết bị đích trên loopback 127.0.0.1 với ID và cổng TCP chỉ định. */
 static void make_target(struct discovered_device *target, const char *id,
                         uint16_t port)
 {
@@ -256,6 +263,7 @@ static void make_target(struct discovered_device *target, const char *id,
     target->tcp_port = port;
 }
 
+/* Kiểm thử kết nối thành công, chống mở trùng phiên và xóa token khi đóng kết nối. */
 static int test_connect_and_duplicate_prevention(void)
 {
     struct mock_server server;
@@ -295,6 +303,7 @@ static int test_connect_and_duplicate_prevention(void)
     return 0;
 }
 
+/* Kiểm thử các kịch bản kết nối thất bại: sai mật khẩu, lệch ID, timeout và không có server. */
 static int test_failed_connections(void)
 {
     struct mock_server server;
@@ -355,6 +364,7 @@ static int test_failed_connections(void)
     return 0;
 }
 
+/* Kiểm thử mở song song nhiều phiên độc lập, phát hiện mất kết nối và xác thực lại. */
 static int test_parallel_sessions_and_reconnect(void)
 {
     struct mock_server server;
@@ -419,6 +429,7 @@ static int test_parallel_sessions_and_reconnect(void)
     return mock_server_join(&server);
 }
 
+/* Kiểm thử tham số NULL/không hợp lệ, lệch loại thiết bị (ENODEV) và tái dùng phiên khác loại (EALREADY). */
 static int test_identity_type_port_and_validation_edges(void)
 {
     struct mock_server server;
@@ -496,6 +507,7 @@ static int test_identity_type_port_and_validation_edges(void)
     return mock_server_join(&server);
 }
 
+/* Chạy toàn bộ các ca kiểm thử kết nối thiết bị qua TCP. */
 int main(void)
 {
     if (test_connect_and_duplicate_prevention() < 0 ||

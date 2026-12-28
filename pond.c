@@ -16,16 +16,19 @@
 #define POND_STORE_VERSION 1
 #define POND_STORE_LINE_MAX 512U
 
+/* Kiểm tra số thực hữu hạn nằm trong nửa khoảng (min_exclusive, max_inc]. */
 static int is_finite_open_low(double val, double min_exclusive, double max_inc)
 {
     return isfinite(val) && val > min_exclusive && val <= max_inc;
 }
 
+/* Kiểm tra số thực hữu hạn nằm trong đoạn đóng [min_val, max_val]. */
 static int is_finite_closed(double val, double min_val, double max_val)
 {
     return isfinite(val) && val >= min_val && val <= max_val;
 }
 
+/* Sao chép chuỗi nguồn sang bộ đệm đích kèm kiểm tra tràn độ dài. */
 static int copy_str(char *dst, size_t dst_size, const char *src)
 {
     size_t len;
@@ -41,6 +44,7 @@ static int copy_str(char *dst, size_t dst_size, const char *src)
     return 0;
 }
 
+/* Nối thêm chuỗi định dạng kiểu printf vào bộ đệm và cập nhật vị trí offset. */
 static int append_fmt(char *buffer, size_t buffer_size, size_t *offset,
                       const char *format, ...)
 {
@@ -67,6 +71,7 @@ static int append_fmt(char *buffer, size_t buffer_size, size_t *offset,
     return 0;
 }
 
+/* Kiểm tra chuỗi có đúng độ dài mong đợi và chỉ chứa ký tự thập lục phân không. */
 static int hex_string_valid(const char *text, size_t expected_len)
 {
     if (text == NULL || strlen(text) != expected_len) {
@@ -80,6 +85,7 @@ static int hex_string_valid(const char *text, size_t expected_len)
     return 1;
 }
 
+/* Chuyển đổi chuỗi thành số thực hữu hạn chặt chẽ và lưu vào out_value. */
 static int parse_strict_double(const char *text, double *out_value)
 {
     char *end = NULL;
@@ -98,6 +104,7 @@ static int parse_strict_double(const char *text, double *out_value)
     return 0;
 }
 
+/* Chuyển đổi chuỗi thuần chữ số thành số cổng TCP hợp lệ (1..65535). */
 static int parse_strict_port(const char *text, uint16_t *out_port)
 {
     char *end = NULL;
@@ -121,6 +128,7 @@ static int parse_strict_port(const char *text, uint16_t *out_port)
     return 0;
 }
 
+/* Tách dòng dữ liệu phân cách bằng dấu '|' thành các trường chuỗi. */
 static int split_pipe_fields(char *line, char **fields, size_t max_fields,
                              size_t *out_count)
 {
@@ -146,6 +154,7 @@ static int split_pipe_fields(char *line, char **fields, size_t max_fields,
     return 0;
 }
 
+/* Đọc số ngẫu nhiên 32-bit từ /dev/urandom hoặc trộn dự phòng theo thời gian và PID. */
 static uint32_t read_random_u32(void)
 {
     static uint32_t counter = 0;
@@ -183,6 +192,7 @@ static uint32_t read_random_u32(void)
     return mixed;
 }
 
+/* Kiểm tra mã định danh ao có hợp lệ (chỉ gồm chữ, số, '_', '-' và đúng độ dài). */
 int pond_id_is_valid(const char *id)
 {
     size_t len;
@@ -204,6 +214,7 @@ int pond_id_is_valid(const char *id)
     return 1;
 }
 
+/* Kiểm tra chuỗi văn bản của ao hợp lệ (ASCII in được, không rỗng, không chứa '|'). */
 int pond_text_is_valid(const char *text, size_t max_len)
 {
     size_t len;
@@ -225,6 +236,7 @@ int pond_text_is_valid(const char *text, size_t max_len)
     return 1;
 }
 
+/* Sinh mã định danh ao ngẫu nhiên theo định dạng PND-XXXXXXXX-XXXX. */
 int pond_generate_id(char *out_id, size_t out_size)
 {
     static uint32_t sequence = 0;
@@ -247,6 +259,7 @@ int pond_generate_id(char *out_id, size_t out_size)
     return 0;
 }
 
+/* Khởi tạo danh bạ ao rỗng và sinh mã application_id mới. */
 int pond_registry_init(struct pond_registry *registry)
 {
     if (registry == NULL) {
@@ -260,6 +273,7 @@ int pond_registry_init(struct pond_registry *registry)
     return 0;
 }
 
+/* Kiểm tra tính hợp lệ của một bản ghi thiết bị gắn với ao (loại, ID, tên, IP, cổng). */
 static int device_entry_validate(const struct pond_device_entry *entry)
 {
     struct in_addr addr;
@@ -276,6 +290,7 @@ static int device_entry_validate(const struct pond_device_entry *entry)
     return 0;
 }
 
+/* Kiểm tra toàn bộ thông tin, ngưỡng mục tiêu và danh sách thiết bị của một ao. */
 int pond_validate(const struct aquacare_pond *pond)
 {
     if (pond == NULL ||
@@ -310,6 +325,7 @@ int pond_validate(const struct aquacare_pond *pond)
     return 0;
 }
 
+/* Tìm ao theo mã pond_id và trả về con trỏ có thể chỉnh sửa (hoặc NULL nếu không thấy). */
 struct aquacare_pond *pond_registry_find(struct pond_registry *registry,
                                          const char *pond_id)
 {
@@ -324,6 +340,7 @@ struct aquacare_pond *pond_registry_find(struct pond_registry *registry,
     return NULL;
 }
 
+/* Tìm ao theo mã pond_id và trả về con trỏ chỉ đọc (hoặc NULL nếu không thấy). */
 const struct aquacare_pond *pond_registry_find_const(
     const struct pond_registry *registry,
     const char *pond_id)
@@ -339,6 +356,7 @@ const struct aquacare_pond *pond_registry_find_const(
     return NULL;
 }
 
+/* Thêm ao mới vào danh bạ với ngưỡng nước mặc định và trả về chỉ số qua out_index. */
 int pond_registry_add(struct pond_registry *registry,
                       const char *custom_id,
                       const char *name,
@@ -400,6 +418,7 @@ int pond_registry_add(struct pond_registry *registry,
     return 0;
 }
 
+/* Cập nhật tên, loài nuôi, vị trí, diện tích và độ sâu của ao đã tồn tại. */
 int pond_registry_update_info(struct pond_registry *registry,
                               const char *pond_id,
                               const char *name,
@@ -435,6 +454,7 @@ int pond_registry_update_info(struct pond_registry *registry,
     return 0;
 }
 
+/* Cập nhật các ngưỡng mục tiêu độ mặn, oxy hòa tan và pH cho ao. */
 int pond_registry_set_targets(struct pond_registry *registry,
                               const char *pond_id,
                               double target_salinity_ppt,
@@ -465,6 +485,7 @@ int pond_registry_set_targets(struct pond_registry *registry,
     return 0;
 }
 
+/* Xóa ao theo mã pond_id khỏi danh bạ và dồn các phần tử còn lại. */
 int pond_registry_remove(struct pond_registry *registry, const char *pond_id)
 {
     if (registry == NULL || !pond_id_is_valid(pond_id)) {
@@ -488,6 +509,7 @@ int pond_registry_remove(struct pond_registry *registry, const char *pond_id)
     return -1;
 }
 
+/* Thêm thiết bị vào ao; trả 0 nếu thêm mới, 1 nếu cập nhật trong cùng ao, -1 nếu lỗi (errno=EEXIST nếu đã thuộc ao khác). */
 int pond_add_device(struct pond_registry *registry,
                     const char *pond_id,
                     const struct discovered_device *device)
@@ -554,6 +576,7 @@ int pond_add_device(struct pond_registry *registry,
     return 0;
 }
 
+/* Xóa thiết bị khỏi ao theo pond_id và device_id. */
 int pond_remove_device(struct pond_registry *registry,
                        const char *pond_id,
                        const char *device_id)
@@ -586,6 +609,7 @@ int pond_remove_device(struct pond_registry *registry,
     return -1;
 }
 
+/* Tìm thiết bị trong toàn bộ danh bạ ao và trả kèm con trỏ ao sở hữu qua out_pond. */
 const struct pond_device_entry *pond_find_device_in_registry(
     const struct pond_registry *registry,
     const char *device_id,
@@ -613,6 +637,7 @@ const struct pond_device_entry *pond_find_device_in_registry(
     return NULL;
 }
 
+/* Định dạng thông tin chi tiết và danh sách thiết bị của ao vào bộ đệm văn bản. */
 int pond_format_summary(const struct aquacare_pond *pond,
                         char *buffer,
                         size_t buffer_size)
@@ -669,6 +694,7 @@ int pond_format_summary(const struct aquacare_pond *pond,
     return 0;
 }
 
+/* In bảng tóm tắt tất cả các ao trong danh bạ ra luồng stream chỉ định. */
 void pond_registry_print_table(const struct pond_registry *registry,
                                FILE *stream)
 {
@@ -699,6 +725,7 @@ void pond_registry_print_table(const struct pond_registry *registry,
     }
 }
 
+/* Lưu danh bạ ao và thiết bị xuống tệp bằng cách ghi tệp tạm rồi đổi tên an toàn. */
 int pond_registry_save(const struct pond_registry *registry,
                        const char *file_path)
 {
@@ -784,6 +811,7 @@ fail:
     return -1;
 }
 
+/* Đọc và kiểm tra toàn vẹn danh bạ ao cùng thiết bị từ tệp lưu trữ. */
 int pond_registry_load(struct pond_registry *registry,
                        const char *file_path)
 {

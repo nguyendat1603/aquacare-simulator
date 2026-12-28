@@ -17,6 +17,7 @@
 
 #define DEVICE_INFO_MAX_SIZE 4096U
 
+/* Xóa application_id và token phiên xác thực trong bộ nhớ kết nối. */
 static void clear_session(struct device_connection *connection)
 {
     memset(connection->application_id, 0,
@@ -24,6 +25,7 @@ static void clear_session(struct device_connection *connection)
     memset(connection->token, 0, sizeof(connection->token));
 }
 
+/* Đóng socket, xóa phiên, đánh dấu kết nối thất bại và lưu mã lỗi vào errno. */
 static void fail_connection(struct device_connection *connection, int error)
 {
     if (connection->socket_fd >= 0) {
@@ -35,6 +37,7 @@ static void fail_connection(struct device_connection *connection, int error)
     errno = error;
 }
 
+/* Thiết lập timeout gửi/nhận (SO_SNDTIMEO, SO_RCVTIMEO) cho socket theo mili giây. */
 static int set_socket_timeouts(int socket_fd, int timeout_ms)
 {
     struct timeval timeout;
@@ -50,6 +53,7 @@ static int set_socket_timeouts(int socket_fd, int timeout_ms)
     return 0;
 }
 
+/* Kết nối TCP không chặn tới thiết bị với giới hạn thời gian và trả về socket_fd hợp lệ. */
 static int connect_with_timeout(const struct discovered_device *device,
                                 int timeout_ms)
 {
@@ -132,6 +136,7 @@ static int connect_with_timeout(const struct discovered_device *device,
     return socket_fd;
 }
 
+/* Kiểm tra thông tin đích (ID, địa chỉ IPv4, cổng TCP) có hợp lệ để kết nối không. */
 static int target_is_valid(const struct discovered_device *device)
 {
     struct in_addr address;
@@ -145,6 +150,7 @@ static int target_is_valid(const struct discovered_device *device)
            device->tcp_port != 0U;
 }
 
+/* Phân tích chuỗi số cổng TCP (1..65535) từ phản hồi INFO vào out_port. */
 static int parse_info_port(const char *text, size_t length, uint16_t *out_port)
 {
     unsigned long value = 0UL;
@@ -167,6 +173,7 @@ static int parse_info_port(const char *text, size_t length, uint16_t *out_port)
     return 0;
 }
 
+/* Kiểm tra phản hồi INFO có khớp loại, ID và cổng TCP của thiết bị mong đợi không. */
 static int info_matches_device(const void *message, uint32_t length,
                                const struct discovered_device *expected,
                                enum device_type *out_actual_type)
@@ -256,6 +263,7 @@ static int info_matches_device(const void *message, uint32_t length,
     return 1;
 }
 
+/* Gửi lệnh INFO và xác minh danh tính thiết bị trước khi bước vào xác thực. */
 static int receive_info_and_verify(struct device_connection *connection)
 {
     static const char info_request[] = "INFO";
@@ -296,6 +304,7 @@ static int receive_info_and_verify(struct device_connection *connection)
     return result;
 }
 
+/* Sinh application_id, gửi lệnh AUTH kèm mật khẩu và lưu token nếu xác thực thành công. */
 static int authenticate(struct device_connection *connection,
                         const char *password)
 {
@@ -365,6 +374,7 @@ cleanup:
     return result;
 }
 
+/* Khởi tạo cấu trúc kết nối thiết bị về trạng thái ngắt kết nối ban đầu. */
 void device_connection_init(struct device_connection *connection)
 {
     if (connection != NULL) {
@@ -374,6 +384,7 @@ void device_connection_init(struct device_connection *connection)
     }
 }
 
+/* Trả về chuỗi tên mô tả trạng thái kết nối thiết bị tương ứng. */
 const char *device_connection_state_name(enum device_connection_state state)
 {
     switch (state) {
@@ -394,6 +405,7 @@ const char *device_connection_state_name(enum device_connection_state state)
     }
 }
 
+/* Mở kết nối TCP có timeout, xác minh INFO và xác thực thiết bị bằng mật khẩu. */
 int device_connection_open(struct device_connection *connection,
                            const struct discovered_device *device,
                            const char *password,
@@ -463,6 +475,7 @@ int device_connection_open(struct device_connection *connection,
     return 0;
 }
 
+/* Kiểm tra kết nối phía thiết bị còn sống và không gửi dữ liệu ngoài giao thức; trả 0 nếu ổn, -1 nếu lỗi. */
 int device_connection_check_peer(struct device_connection *connection)
 {
     fd_set read_set;
@@ -510,6 +523,7 @@ int device_connection_check_peer(struct device_connection *connection)
     return -1;
 }
 
+/* Đóng socket, xóa dữ liệu phiên và chuyển kết nối về trạng thái ngắt kết nối. */
 void device_connection_close(struct device_connection *connection)
 {
     if (connection == NULL) {

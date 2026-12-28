@@ -14,36 +14,21 @@ struct tcp_message_parser {
     size_t payload_received;
 };
 
-/*
- * Sends one message as a 4-byte network-order length followed by its payload.
- * Returns 0 on success and -1 on error (errno is set).
- */
+/* Gửi một thông điệp gồm 4 byte độ dài (big-endian) và payload; trả về 0 nếu thành công, -1 nếu lỗi (có đặt errno). */
 int tcp_send_message(int socket_fd, const void *data, uint32_t length);
 
-/*
- * Encodes one message into an allocated frame. The caller owns *frame.
- */
+/* Mã hóa thông điệp thành khung có tiền tố độ dài 4 byte được cấp phát động (*frame do người gọi free()). */
 int tcp_encode_message(const void *data, uint32_t length, void **frame,
                        size_t *frame_length);
 
-/*
- * Incrementally decodes bytes without waiting for more socket data.
- * Returns 1 for a complete message, 0 when more bytes are needed, or -1 on
- * error. *consumed reports how many bytes were used. A returned message is
- * owned by the caller and must be freed. Initialize the parser to zero and
- * call tcp_message_parser_destroy() when finished.
- */
+/* Giải mã tăng dần các byte nhận được mà không chờ socket: trả về 1 (đủ tin, *data do người gọi free()), 0 (cần thêm byte), -1 (lỗi); cập nhật *consumed. */
 int tcp_message_parser_feed(struct tcp_message_parser *parser,
                             const void *bytes, size_t byte_count,
                             size_t *consumed, void **data, uint32_t *length);
+/* Giải phóng bộ nhớ payload đang giữ và đặt lại trạng thái bộ phân tích về 0. */
 void tcp_message_parser_destroy(struct tcp_message_parser *parser);
 
-/*
- * Receives one complete message.
- * Returns 1 on success, 0 if the peer closed cleanly between messages, or
- * -1 on error (errno is set). The caller owns *data and must free it.
- * For an empty message, *data is NULL and *length is 0.
- */
+/* Nhận trọn một thông điệp: trả về 1 (thành công, *data do người gọi free(); tin rỗng thì NULL và 0), 0 (đóng kết nối sạch), -1 (lỗi, có đặt errno). */
 int tcp_receive_message(int socket_fd, void **data, uint32_t *length);
 
 #endif

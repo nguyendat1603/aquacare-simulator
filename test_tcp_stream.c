@@ -27,6 +27,7 @@ struct message_sender_args {
     int error_number;
 };
 
+/* Gửi toàn bộ dữ liệu thô qua socket, tự động lặp lại khi gửi thiếu hoặc bị ngắt EINTR. */
 static int send_raw_all(int socket_fd, const void *data, size_t length)
 {
     const unsigned char *bytes = data;
@@ -47,6 +48,7 @@ static int send_raw_all(int socket_fd, const void *data, size_t length)
     return 0;
 }
 
+/* Luồng phụ gửi luồng byte thành nhiều mảnh nhỏ (1 byte, 2 byte, phần còn lại) để giả lập phân mảnh. */
 static void *send_fragmented_frames(void *argument)
 {
     struct raw_sender_args *args = argument;
@@ -63,6 +65,7 @@ static void *send_fragmented_frames(void *argument)
     return NULL;
 }
 
+/* Luồng phụ gửi thông điệp nhị phân kích thước lớn bằng tcp_send_message và lưu lại errno. */
 static void *send_large_message(void *argument)
 {
     struct message_sender_args *args = argument;
@@ -72,6 +75,7 @@ static void *send_large_message(void *argument)
     return NULL;
 }
 
+/* Kiểm thử giải mã chính xác hai thông điệp bị phân mảnh và dính gói trên cùng luồng TCP. */
 static int test_fragmented_and_coalesced_messages(void)
 {
     static const unsigned char first[] = "sensor=7";
@@ -145,6 +149,7 @@ cleanup:
     return success ? 0 : -1;
 }
 
+/* Kiểm thử gửi nhận vòng tròn dữ liệu nhị phân chứa byte NUL và thông điệp rỗng. */
 static int test_send_and_receive_message(void)
 {
     static const unsigned char expected[] = {
@@ -190,6 +195,7 @@ cleanup:
     return result;
 }
 
+/* Kiểm thử gửi nhận nguyên vẹn thông điệp nhị phân kích thước lớn 256 KiB giữa hai luồng. */
 static int test_large_message(void)
 {
     const uint32_t message_length = 256U * 1024U;
@@ -254,6 +260,7 @@ cleanup:
     return result;
 }
 
+/* Kiểm thử xử lý quá kích thước, mất kết nối giữa header/payload, đóng luồng sạch và đối số sai. */
 static int test_connection_and_size_errors(void)
 {
     uint32_t oversized_length = htonl(TCP_STREAM_MAX_MESSAGE_SIZE + 1U);
@@ -373,6 +380,7 @@ oversized_cleanup:
     return result;
 }
 
+/* Kiểm thử bộ phân tích tăng dần với nhiều parser độc lập, gói dính/phân mảnh, gói rỗng và lỗi biên. */
 static int test_incremental_parser(void)
 {
     static const unsigned char first_message[] = "first";
@@ -506,6 +514,7 @@ cleanup:
     return result;
 }
 
+/* Chạy toàn bộ các ca kiểm thử giao thức đóng khung luồng TCP. */
 int main(void)
 {
     if (test_fragmented_and_coalesced_messages() < 0 ||

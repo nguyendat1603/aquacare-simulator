@@ -12,6 +12,7 @@
 #include <sys/socket.h>
 #include <unistd.h>
 
+/* Phân tích chuỗi số thành cổng hợp lệ (1-65535); trả về 0 nếu thành công, -1 nếu không hợp lệ. */
 static int parse_port(const char *text, uint16_t *port)
 {
     char *end = NULL;
@@ -27,6 +28,7 @@ static int parse_port(const char *text, uint16_t *port)
     return 0;
 }
 
+/* Kết nối tới máy chủ TCP theo địa chỉ/cổng, gửi thông điệp, nhận và in phản hồi echo. */
 int main(int argc, char **argv)
 {
     struct addrinfo hints;

@@ -8,11 +8,13 @@
 #include <string.h>
 #include <unistd.h>
 
+/* So sánh hai số thực double với sai số cho phép 1e-6. */
 static int doubles_close(double a, double b)
 {
     return fabs(a - b) < 1e-6;
 }
 
+/* Khởi tạo cấu trúc discovered_device giả lập với loại, ID, tên, địa chỉ, cổng và trạng thái. */
 static void make_discovered(struct discovered_device *dev,
                             enum device_type type,
                             const char *id,
@@ -30,6 +32,7 @@ static void make_discovered(struct discovered_device *dev,
     dev->is_on = is_on;
 }
 
+/* Kiểm thử tạo, cập nhật thông tin, đặt ngưỡng mục tiêu, tóm tắt, xóa và xác thực ao nuôi. */
 static int test_pond_crud_and_validation(void)
 {
     struct pond_registry reg;
@@ -106,6 +109,7 @@ static int test_pond_crud_and_validation(void)
     return 0;
 }
 
+/* Kiểm thử gán/cập nhật/gỡ thiết bị khỏi ao, chống trùng thiết bị và lưu/tải dữ liệu tệp. */
 static int test_pond_device_assignment_and_persistence(void)
 {
     struct pond_registry reg;
@@ -213,6 +217,7 @@ cleanup:
     return result;
 }
 
+/* Kiểm thử các trường hợp NULL, bộ đệm nhỏ, ao không tồn tại và tệp lưu trữ sai định dạng. */
 static int test_pond_edge_cases_and_errors(void)
 {
     struct pond_registry reg;
@@ -324,6 +329,7 @@ cleanup:
     return result;
 }
 
+/* Chạy toàn bộ các ca kiểm thử quản lý ao nuôi. */
 int main(void)
 {
     if (test_pond_crud_and_validation() < 0 ||

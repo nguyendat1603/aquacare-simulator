@@ -7,6 +7,7 @@
 #include <string.h>
 #include <unistd.h>
 
+/* Kiểm thử ghi log, lọc ký tự xuống dòng/tab, định dạng bản ghi gần đây và tải lại từ tệp. */
 static int test_log_write_sanitize_and_reload(void)
 {
     char log_path[128];
@@ -77,6 +78,7 @@ cleanup:
     return result;
 }
 
+/* Kiểm thử ghi đè vòng đệm nhật ký, kiểm tra ENOSPC và xác thực các tham số lỗi/biên. */
 static int test_ring_buffer_wrap_and_validation(void)
 {
     char log_path[128];
@@ -175,6 +177,7 @@ cleanup:
     return result;
 }
 
+/* Chạy toàn bộ các ca kiểm thử hệ thống nhật ký hoạt động thiết bị. */
 int main(void)
 {
     if (test_log_write_sanitize_and_reload() < 0 ||

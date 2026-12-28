@@ -12,6 +12,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+/* Chuyển đổi đối số dòng lệnh thành số cổng hợp lệ (1..65535). */
 static int parse_port_arg(const char *text, uint16_t *out_port)
 {
     char *end = NULL;
@@ -30,6 +31,7 @@ static int parse_port_arg(const char *text, uint16_t *out_port)
     return 0;
 }
 
+/* Chuyển đổi đối số dòng lệnh thành timeout hợp lệ tính bằng mili giây (1..60000). */
 static int parse_timeout_arg(const char *text, int *out_timeout)
 {
     char *end = NULL;
@@ -48,6 +50,7 @@ static int parse_timeout_arg(const char *text, int *out_timeout)
     return 0;
 }
 
+/* Chuyển đổi đối số dòng lệnh thành số thực hữu hạn chặt chẽ. */
 static int parse_double_arg(const char *text, double *out_value)
 {
     char *end = NULL;
@@ -65,6 +68,7 @@ static int parse_double_arg(const char *text, double *out_value)
     return 0;
 }
 
+/* In lời nhắc, đọc dòng văn bản từ stdin, cắt khoảng trắng và kiểm tra cho phép rỗng hay không. */
 static int prompt_text(const char *prompt, int allow_empty,
                        char *buffer, size_t buffer_size)
 {
@@ -83,6 +87,7 @@ static int prompt_text(const char *prompt, int allow_empty,
     return 0;
 }
 
+/* In lời nhắc, đọc và chuyển đổi giá trị nhập vào thành số thực hữu hạn. */
 static int prompt_double(const char *prompt, double *out_value)
 {
     char buf[64];
@@ -93,6 +98,7 @@ static int prompt_double(const char *prompt, double *out_value)
     return parse_double_arg(buf, out_value);
 }
 
+/* Lưu danh bạ ao ra tệp và in thông báo lỗi nếu quá trình lưu thất bại. */
 static void save_or_warn(const struct pond_registry *registry,
                          const char *db_path)
 {
@@ -101,6 +107,7 @@ static void save_or_warn(const struct pond_registry *registry,
     }
 }
 
+/* In danh sách hướng dẫn các lệnh của trình quản lý ao nuôi. */
 static void print_help(void)
 {
     puts("Pond Manager Commands:\n"
@@ -121,6 +128,7 @@ static void print_help(void)
          "  quit                                      Exit");
 }
 
+/* Nhập thông tin từ người dùng, tạo ao mới trong danh bạ và lưu tệp dữ liệu. */
 static void handle_add_pond(struct pond_registry *registry, const char *db_path)
 {
     char id_buf[POND_ID_MAX_LEN];
@@ -155,6 +163,7 @@ static void handle_add_pond(struct pond_registry *registry, const char *db_path)
     save_or_warn(registry, db_path);
 }
 
+/* Tìm ao theo mã và in thông tin chi tiết cùng danh sách thiết bị của ao. */
 static void handle_show_pond(const struct pond_registry *registry,
                              const char *pond_id)
 {
@@ -173,6 +182,7 @@ static void handle_show_pond(const struct pond_registry *registry,
     fputs(summary, stdout);
 }
 
+/* Nhập thông tin mới để cập nhật hồ sơ ao hiện có và lưu tệp dữ liệu. */
 static void handle_edit_pond(struct pond_registry *registry,
                              const char *db_path,
                              const char *pond_id)
@@ -209,6 +219,7 @@ static void handle_edit_pond(struct pond_registry *registry,
     save_or_warn(registry, db_path);
 }
 
+/* Nhập và cập nhật các ngưỡng mục tiêu độ mặn, oxy và pH cho ao rồi lưu tệp. */
 static void handle_set_targets(struct pond_registry *registry,
                                const char *db_path,
                                const char *pond_id)
@@ -240,6 +251,7 @@ static void handle_set_targets(struct pond_registry *registry,
     save_or_warn(registry, db_path);
 }
 
+/* Quét thiết bị trên mạng qua UDP, lưu kết quả quét gần nhất và in bảng tổng hợp. */
 static void handle_scan(const struct pond_registry *registry,
                         struct discovered_device *last_scan,
                         int *last_scan_count,
@@ -301,6 +313,7 @@ static void handle_scan(const struct pond_registry *registry,
     }
 }
 
+/* Thêm thiết bị từ kết quả quét gần nhất (theo số thứ tự hoặc ID) vào ao và lưu tệp. */
 static void handle_add_dev(struct pond_registry *registry,
                            const char *db_path,
                            const struct discovered_device *last_scan,
@@ -356,6 +369,7 @@ static void handle_add_dev(struct pond_registry *registry,
     save_or_warn(registry, db_path);
 }
 
+/* Thêm hoặc cập nhật thiết bị thủ công vào ao từ tham số dòng lệnh và lưu tệp. */
 static void handle_add_dev_manual(struct pond_registry *registry,
                                   const char *db_path,
                                   size_t argc_cmd,
@@ -406,6 +420,7 @@ static void handle_add_dev_manual(struct pond_registry *registry,
     save_or_warn(registry, db_path);
 }
 
+/* Đọc mật khẩu, kết nối tới thiết bị trong ao, chạy phiên điều khiển và lưu trạng thái mới. */
 static void handle_connect(struct pond_registry *registry,
                            const char *db_path,
                            size_t argc_cmd,
@@ -489,6 +504,7 @@ static void handle_connect(struct pond_registry *registry,
     }
 }
 
+/* Điểm vào trình quản lý ao: tải/khởi tạo cơ sở dữ liệu và chạy vòng lặp nhận lệnh CLI. */
 int main(int argc, char **argv)
 {
     const char *db_path = POND_DEFAULT_STORE_PATH;
