@@ -507,13 +507,261 @@ static int test_identity_type_port_and_validation_edges(void)
     return mock_server_join(&server);
 }
 
+enum raw_server_mode {
+    RAW_MODE_DROP_ON_INFO = 0,
+    RAW_MODE_BAD_INFO_PORT_ALPHA,
+    RAW_MODE_BAD_INFO_PORT_ZERO,
+    RAW_MODE_BAD_INFO_PORT_LONG,
+    RAW_MODE_DROP_ON_AUTH,
+    RAW_MODE_BAD_AUTH_PROTO,
+    RAW_MODE_BAD_AUTH_TOKEN_NONHEX,
+    RAW_MODE_UNSOLICITED_BYTE
+};
+
+struct raw_server_ctx {
+    int listener;
+    uint16_t port;
+    enum raw_server_mode mode;
+    pthread_t thread;
+    int error;
+};
+
+static void *raw_server_thread(void *arg)
+{
+    struct raw_server_ctx *ctx = arg;
+    int client_fd = accept(ctx->listener, NULL, NULL);
+    void *msg = NULL;
+    uint32_t msg_len = 0;
+
+    if (client_fd < 0) {
+        ctx->error = 1;
+        return NULL;
+    }
+
+    if (tcp_receive_message(client_fd, &msg, &msg_len) != 1) {
+        close(client_fd);
+        ctx->error = 1;
+        return NULL;
+    }
+    free(msg);
+    msg = NULL;
+
+    if (ctx->mode == RAW_MODE_DROP_ON_INFO) {
+        close(client_fd);
+        return NULL;
+    }
+
+    {
+        char info[512];
+        int n = 0;
+
+        if (ctx->mode == RAW_MODE_BAD_INFO_PORT_ALPHA) {
+            n = snprintf(info, sizeof(info),
+                         "Device: ENV_SENSOR\r\n"
+                         "  ID             : SEN-RAW-01\r\n"
+                         "  TCP Port       : abc\r\n");
+        } else if (ctx->mode == RAW_MODE_BAD_INFO_PORT_ZERO) {
+            n = snprintf(info, sizeof(info),
+                         "Device: ENV_SENSOR\r\n"
+                         "  ID             : SEN-RAW-01\r\n"
+                         "  TCP Port       : 0\r\n");
+        } else if (ctx->mode == RAW_MODE_BAD_INFO_PORT_LONG) {
+            n = snprintf(info, sizeof(info),
+                         "Device: ENV_SENSOR\r\n"
+                         "  ID             : SEN-RAW-01\r\n"
+                         "  TCP Port       : 123456\r\n");
+        } else {
+            n = snprintf(info, sizeof(info),
+                         "Device: ENV_SENSOR\r\n"
+                         "  ID             : SEN-RAW-01\r\n"
+                         "  TCP Port       : %u\r\n",
+                         (unsigned int)ctx->port);
+        }
+        (void)tcp_send_message(client_fd, info, (uint32_t)n);
+    }
+
+    if (ctx->mode == RAW_MODE_BAD_INFO_PORT_ALPHA ||
+        ctx->mode == RAW_MODE_BAD_INFO_PORT_ZERO ||
+        ctx->mode == RAW_MODE_BAD_INFO_PORT_LONG) {
+        close(client_fd);
+        return NULL;
+    }
+
+    if (tcp_receive_message(client_fd, &msg, &msg_len) != 1) {
+        close(client_fd);
+        ctx->error = 1;
+        return NULL;
+    }
+    free(msg);
+    msg = NULL;
+
+    if (ctx->mode == RAW_MODE_DROP_ON_AUTH) {
+        close(client_fd);
+        return NULL;
+    }
+    if (ctx->mode == RAW_MODE_BAD_AUTH_PROTO) {
+        (void)tcp_send_message(client_fd, "GARBAGE", 7U);
+        close(client_fd);
+        return NULL;
+    }
+    if (ctx->mode == RAW_MODE_BAD_AUTH_TOKEN_NONHEX) {
+        char bad_ok[8 + AUTH_TOKEN_LENGTH + 1];
+
+        memcpy(bad_ok, "AUTH_OK ", 8U);
+        memset(bad_ok + 8U, 'z', AUTH_TOKEN_LENGTH);
+        bad_ok[8U + AUTH_TOKEN_LENGTH] = '\0';
+        (void)tcp_send_message(client_fd, bad_ok, 8U + AUTH_TOKEN_LENGTH);
+        close(client_fd);
+        return NULL;
+    }
+    if (ctx->mode == RAW_MODE_UNSOLICITED_BYTE) {
+        char ok[8 + AUTH_TOKEN_LENGTH + 1];
+
+        memcpy(ok, "AUTH_OK ", 8U);
+        memset(ok + 8U, 'a', AUTH_TOKEN_LENGTH);
+        ok[8U + AUTH_TOKEN_LENGTH] = '\0';
+        (void)tcp_send_message(client_fd, ok, 8U + AUTH_TOKEN_LENGTH);
+        usleep(20000);
+        (void)send(client_fd, "X", 1U, 0);
+        usleep(40000);
+        close(client_fd);
+        return NULL;
+    }
+
+    close(client_fd);
+    return NULL;
+}
+
+static int run_raw_mode(enum raw_server_mode mode, int expected_errno)
+{
+    struct raw_server_ctx ctx;
+    struct sockaddr_in addr;
+    socklen_t addr_len = sizeof(addr);
+    struct discovered_device target;
+    struct device_connection conn;
+    int reuse = 1;
+
+    memset(&ctx, 0, sizeof(ctx));
+    ctx.mode = mode;
+    ctx.listener = socket(AF_INET, SOCK_STREAM, 0);
+    if (ctx.listener < 0) {
+        return -1;
+    }
+    setsockopt(ctx.listener, SOL_SOCKET, SO_REUSEADDR, &reuse, sizeof(reuse));
+    memset(&addr, 0, sizeof(addr));
+    addr.sin_family = AF_INET;
+    addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    addr.sin_port = 0;
+    if (bind(ctx.listener, (struct sockaddr *)&addr, sizeof(addr)) < 0 ||
+        listen(ctx.listener, 1) < 0 ||
+        getsockname(ctx.listener, (struct sockaddr *)&addr, &addr_len) < 0) {
+        close(ctx.listener);
+        return -1;
+    }
+    ctx.port = ntohs(addr.sin_port);
+    if (pthread_create(&ctx.thread, NULL, raw_server_thread, &ctx) != 0) {
+        close(ctx.listener);
+        return -1;
+    }
+
+    make_target(&target, "SEN-RAW-01", ctx.port);
+    target.type = DEVICE_TYPE_ENV_SENSOR;
+    device_connection_init(&conn);
+
+    if (mode == RAW_MODE_UNSOLICITED_BYTE) {
+        if (device_connection_open(&conn, &target, MOCK_PASSWORD, 1000) != 0) {
+            fprintf(stderr, "Unsolicited-byte test failed to connect\n");
+            device_connection_close(&conn);
+            pthread_join(ctx.thread, NULL);
+            close(ctx.listener);
+            return -1;
+        }
+        usleep(50000);
+        if (device_connection_check_peer(&conn) != -1 || errno != EPROTO) {
+            fprintf(stderr, "Unsolicited byte did not trigger EPROTO\n");
+            device_connection_close(&conn);
+            pthread_join(ctx.thread, NULL);
+            close(ctx.listener);
+            return -1;
+        }
+    } else {
+        if (device_connection_open(&conn, &target, MOCK_PASSWORD, 1000) == 0 ||
+            errno != expected_errno) {
+            fprintf(stderr, "Raw mode %d expected errno %d, got %d\n",
+                    (int)mode, expected_errno, errno);
+            device_connection_close(&conn);
+            pthread_join(ctx.thread, NULL);
+            close(ctx.listener);
+            return -1;
+        }
+    }
+
+    device_connection_close(&conn);
+    pthread_join(ctx.thread, NULL);
+    close(ctx.listener);
+    return ctx.error ? -1 : 0;
+}
+
+static int test_protocol_and_peer_error_paths(void)
+{
+    struct discovered_device bad_target;
+    struct device_connection conn;
+    int sv[2];
+
+    if (run_raw_mode(RAW_MODE_DROP_ON_INFO, ECONNRESET) < 0 ||
+        run_raw_mode(RAW_MODE_BAD_INFO_PORT_ALPHA, ENODEV) < 0 ||
+        run_raw_mode(RAW_MODE_BAD_INFO_PORT_ZERO, ENODEV) < 0 ||
+        run_raw_mode(RAW_MODE_BAD_INFO_PORT_LONG, ENODEV) < 0 ||
+        run_raw_mode(RAW_MODE_DROP_ON_AUTH, ECONNRESET) < 0 ||
+        run_raw_mode(RAW_MODE_BAD_AUTH_PROTO, EPROTO) < 0 ||
+        run_raw_mode(RAW_MODE_BAD_AUTH_TOKEN_NONHEX, EPROTO) < 0 ||
+        run_raw_mode(RAW_MODE_UNSOLICITED_BYTE, EPROTO) < 0) {
+        return -1;
+    }
+
+    /* Invalid target and stale socket_fd cleanup on reopen */
+    memset(&bad_target, 0, sizeof(bad_target));
+    device_connection_init(&conn);
+    if (device_connection_open(&conn, &bad_target, MOCK_PASSWORD, 1000) == 0 ||
+        errno != EINVAL) {
+        fprintf(stderr, "Invalid target was not rejected with EINVAL\n");
+        return -1;
+    }
+
+    if (socketpair(AF_UNIX, SOCK_STREAM, 0, sv) == 0) {
+        make_target(&bad_target, "SEN-STALE-01", 9001U);
+        conn.socket_fd = sv[0];
+        conn.state = DEVICE_CONNECTION_FAILED;
+        /* Invalid timeout forces fast fail after closing stale socket_fd */
+        (void)device_connection_open(&conn, &bad_target, MOCK_PASSWORD, 0);
+        close(sv[1]);
+
+        /* Closed socket_fd triggers select() EBADF in check_peer */
+        if (socketpair(AF_UNIX, SOCK_STREAM, 0, sv) == 0) {
+            device_connection_init(&conn);
+            conn.state = DEVICE_CONNECTION_CONNECTED;
+            conn.socket_fd = sv[0];
+            close(sv[0]);
+            close(sv[1]);
+            if (device_connection_check_peer(&conn) != -1) {
+                fprintf(stderr, "EBADF check_peer did not fail\n");
+                return -1;
+            }
+            conn.socket_fd = -1;
+        }
+    }
+
+    return 0;
+}
+
 /* Chạy toàn bộ các ca kiểm thử kết nối thiết bị qua TCP. */
 int main(void)
 {
     if (test_connect_and_duplicate_prevention() < 0 ||
         test_failed_connections() < 0 ||
         test_parallel_sessions_and_reconnect() < 0 ||
-        test_identity_type_port_and_validation_edges() < 0) {
+        test_identity_type_port_and_validation_edges() < 0 ||
+        test_protocol_and_peer_error_paths() < 0) {
         return EXIT_FAILURE;
     }
 

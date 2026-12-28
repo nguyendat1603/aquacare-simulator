@@ -167,6 +167,55 @@ static int test_ring_buffer_wrap_and_validation(void)
             goto cleanup;
         }
         device_log_close(NULL);
+
+        /* Header ENOSPC, overlong path, default filename, and long/empty preload lines */
+        {
+            char tiny_hdr[4];
+            char overlong_path[DEVICE_LOG_PATH_MAX_LEN + 8U];
+            struct device_logger def_logger;
+            FILE *fp;
+            char long_line[DEVICE_LOG_ENTRY_MAX_LEN + 64U];
+
+            memset(overlong_path, 'a', sizeof(overlong_path) - 1U);
+            overlong_path[sizeof(overlong_path) - 1U] = '\0';
+            if (device_log_format_recent(&logger, 1U, tiny_hdr,
+                                         sizeof(tiny_hdr), &out_len) == 0 ||
+                errno != ENOSPC ||
+                device_log_open(&uninit, "SEN-02", overlong_path) == 0 ||
+                errno != EINVAL) {
+                fprintf(stderr, "Device log header ENOSPC / overlong path failed\n");
+                device_log_close(&logger);
+                goto cleanup;
+            }
+
+            if (device_log_open(&def_logger, "TMP-LOG-DEF-01", NULL) < 0 ||
+                device_log_write(&def_logger, "INIT", "default path") < 0) {
+                fprintf(stderr, "Device log default path open failed\n");
+                device_log_close(&def_logger);
+                (void)unlink("TMP-LOG-DEF-01.log");
+                device_log_close(&logger);
+                goto cleanup;
+            }
+            device_log_close(&def_logger);
+            (void)unlink("TMP-LOG-DEF-01.log");
+
+            /* Write empty line + overlong line to test preload truncation/drain */
+            device_log_close(&logger);
+            fp = fopen(log_path, "w");
+            if (fp == NULL) {
+                goto cleanup;
+            }
+            memset(long_line, 'X', sizeof(long_line) - 1U);
+            long_line[sizeof(long_line) - 1U] = '\0';
+            fprintf(fp, "\n%s\n", long_line);
+            fclose(fp);
+            if (device_log_open(&logger, "SEN-02", log_path) < 0 ||
+                logger.count != 1U) {
+                fprintf(stderr, "Device log preload long/empty line failed\n");
+                device_log_close(&logger);
+                goto cleanup;
+            }
+        }
     }
 
     device_log_close(&logger);

@@ -6,7 +6,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 
-const { PondStore } = require('../server/ponds');
+const { PondStore, parseCDbContent } = require('../server/ponds');
 
 function makeTempPath(name) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'aquacare-ponds-test-'));
@@ -179,6 +179,84 @@ test('PondStore handles array JSON format and corrupt JSON gracefully', () => {
     const s2 = new PondStore(filePath);
     assert.equal(s2.list().length, 1);
     assert.equal(s2.find('P-ARR').name, 'Array Pond');
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('PondStore syncs bidirectionally with C aquacare_ponds.db format', () => {
+  const { dir, filePath } = makeTempPath('ponds.json');
+  const cDbPath = path.join(dir, 'aquacare_ponds.db');
+  try {
+    const store = new PondStore(filePath, { cDbPath });
+    const pond = store.create({
+      id: 'POND-VN01',
+      name: 'Ao Tôm Đầm Dơi',
+      species: 'Tôm Thẻ Chân Trắng',
+      location: 'Bắc Kì | Khu 2',
+      area_m2: 500,
+      depth_m: 1.8,
+      target_salinity: 20,
+      target_oxygen: 6.5,
+      target_ph_min: 7.0,
+      target_ph_max: 8.0,
+    });
+    store.assignDevice(pond.id, {
+      id: 'PMP-01',
+      type: 'WATER_PUMP',
+      name: 'Bơm Nước 01',
+      ip_address: 'localhost',
+      tcp_port: 9001,
+      is_on: true,
+    });
+
+    assert.equal(fs.existsSync(cDbPath), true);
+    const rawDb = fs.readFileSync(cDbPath, 'utf8');
+    const lines = rawDb.trim().split('\n');
+    assert.match(lines[0], /^AQUACARE_PONDS\|1\|[0-9a-f]{32}$/);
+    assert.equal(
+      lines[1],
+      'POND|POND-VN01|Ao Tom Dam Doi|Tom The Chan Trang|Bac Ki Khu 2|500|1.8|20|6.5|7|8'
+    );
+    assert.equal(lines[2], 'DEV|POND-VN01|WATER_PUMP|PMP-01|Bom Nuoc 01|127.0.0.1|9001|1');
+
+    // Every character in the C DB must be printable ASCII so pond.c accepts it
+    for (const line of lines) {
+      for (let i = 0; i < line.length; i += 1) {
+        const code = line.charCodeAt(i);
+        assert.ok(code >= 0x20 && code <= 0x7e, `Non-ASCII char ${code} in line: ${line}`);
+      }
+    }
+
+    // Simulate pond_manager appending a new pond externally to aquacare_ponds.db
+    const parsed = parseCDbContent(rawDb);
+    assert.equal(parsed.ponds.length, 1);
+    const updatedRaw =
+      `${rawDb}` +
+      'POND|PND-CLI01|Ao CLI|Ca Tra|Can Tho|800|2.5|5|6|7|8.5\n' +
+      'DEV|PND-CLI01|ENV_SENSOR|SEN-99|Sensor CLI|127.0.0.1|9000|1\n';
+    fs.writeFileSync(cDbPath, updatedRaw, 'utf8');
+    const future = new Date(Date.now() + 5000);
+    fs.utimesSync(cDbPath, future, future);
+
+    const list = store.list();
+    assert.equal(list.length, 2);
+    // Original Vietnamese labels are preserved for untouched pond
+    const vnPond = store.find('POND-VN01');
+    assert.equal(vnPond.name, 'Ao Tôm Đầm Dơi');
+    assert.equal(vnPond.species, 'Tôm Thẻ Chân Trắng');
+    assert.equal(vnPond.devices[0].name, 'Bơm Nước 01');
+    // New pond from C CLI is synced into PondStore and ponds.json
+    const cliPond = store.find('PND-CLI01');
+    assert.equal(cliPond.name, 'Ao CLI');
+    assert.equal(cliPond.devices.length, 1);
+    assert.equal(cliPond.devices[0].id, 'SEN-99');
+
+    // Removing a pond removes it from aquacare_ponds.db too
+    store.remove('PND-CLI01');
+    const afterRemove = parseCDbContent(fs.readFileSync(cDbPath, 'utf8'));
+    assert.equal(afterRemove.ponds.length, 1);
+    assert.equal(afterRemove.ponds[0].id, 'POND-VN01');
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

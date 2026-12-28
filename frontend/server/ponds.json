@@ -1,23 +1,57 @@
 {
   "ponds": [
     {
-      "id": "POND-890A",
-      "name": "AO a1",
+      "id": "POND-E921",
+      "name": "Ao A1",
       "species": "Tôm Thẻ Chân Trắng",
-      "location": "Khu A2",
+      "location": "Khu Bắc - Phân Khu 2",
       "area_m2": 500,
       "depth_m": 1.8,
       "target_salinity": 20,
       "target_oxygen": 6.5,
       "target_ph_min": 7,
       "target_ph_max": 8,
+      "devices": []
+    },
+    {
+      "id": "POND-C7D5",
+      "name": "Ao A2",
+      "species": "Cá Chà Bặc",
+      "location": "Khu Ae tao sống",
+      "area_m2": 500,
+      "depth_m": 1.8,
+      "target_salinity": 20,
+      "target_oxygen": 6.5,
+      "target_ph_min": 7,
+      "target_ph_max": 8,
+      "devices": []
+    },
+    {
+      "id": "POND-112A",
+      "name": "Ao 36",
+      "species": "Ca Chep",
+      "location": "Khu Dong 2",
+      "area_m2": 200,
+      "depth_m": 4,
+      "target_salinity": 20,
+      "target_oxygen": 6.5,
+      "target_ph_min": 7,
+      "target_ph_max": 8.5,
       "devices": [
         {
           "id": "SEN-POND-01",
           "type": "ENV_SENSOR",
-          "name": "Cam bien Ao 1",
-          "ip_address": "127.0.0.1",
+          "name": "CambienAo1",
+          "ip_address": "172.30.223.88",
           "tcp_port": 9001,
+          "last_known_on": true
+        },
+        {
+          "id": "PMP-POND-01",
+          "type": "WATER_PUMP",
+          "name": "May bom Ao 1",
+          "ip_address": "127.0.0.1",
+          "tcp_port": 9002,
           "last_known_on": true
         },
         {
@@ -34,14 +68,6 @@
           "name": "Quat suc khi Ao 1",
           "ip_address": "127.0.0.1",
           "tcp_port": 9003,
-          "last_known_on": true
-        },
-        {
-          "id": "PMP-POND-01",
-          "type": "WATER_PUMP",
-          "name": "May bom Ao 1",
-          "ip_address": "127.0.0.1",
-          "tcp_port": 9002,
           "last_known_on": true
         },
         {

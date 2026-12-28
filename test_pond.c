@@ -305,9 +305,28 @@ static int test_pond_edge_cases_and_errors(void)
     /* Empty file and malformed records */
     static const char *const bad_files[] = {
         "",
+        "AQUACARE_PONDS|1|1234\n",
+        "AQUACARE_PONDS|1|zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz\n",
+        "AQUACARE_PONDS|1|0123456789abcdef0123456789abcdef\n"
+        "a|b|c|d|e|f|g|h|i|j|k|l|m\n",
         "AQUACARE_PONDS|1|0123456789abcdef0123456789abcdef\nUNKNOWN|x\n",
         "AQUACARE_PONDS|1|0123456789abcdef0123456789abcdef\nPOND|only_two\n",
-        "AQUACARE_PONDS|1|0123456789abcdef0123456789abcdef\nDEV|PND-1|WATER_PUMP|PMP-1|Pump|127.0.0.1|9002|2\n"
+        "AQUACARE_PONDS|1|0123456789abcdef0123456789abcdef\n"
+        "POND|PND-1|Ao|Tom|Khu|abc|1.5|20|6|7|8\n",
+        "AQUACARE_PONDS|1|0123456789abcdef0123456789abcdef\n"
+        "POND|PND-1|Ao|Tom|Khu||1.5|20|6|7|8\n",
+        "AQUACARE_PONDS|1|0123456789abcdef0123456789abcdef\n"
+        "DEV|PND-1|WATER_PUMP|PMP-1|Pump|127.0.0.1|9002\n",
+        "AQUACARE_PONDS|1|0123456789abcdef0123456789abcdef\n"
+        "DEV|PND-1|WATER_PUMP|PMP-1|Pump|127.0.0.1||1\n",
+        "AQUACARE_PONDS|1|0123456789abcdef0123456789abcdef\n"
+        "DEV|PND-1|WATER_PUMP|PMP-1|Pump|127.0.0.1|abc|1\n",
+        "AQUACARE_PONDS|1|0123456789abcdef0123456789abcdef\n"
+        "DEV|PND-1|WATER_PUMP|PMP-1|Pump|127.0.0.1|0|1\n",
+        "AQUACARE_PONDS|1|0123456789abcdef0123456789abcdef\n"
+        "DEV|PND-1|WATER_PUMP|PMP-1|Pump|127.0.0.1|9002|2\n",
+        "AQUACARE_PONDS|1|0123456789abcdef0123456789abcdef\n"
+        "DEV|PND-MISSING|WATER_PUMP|PMP-1|Pump|127.0.0.1|9002|1\n"
     };
     for (size_t i = 0; i < sizeof(bad_files) / sizeof(bad_files[0]); ++i) {
         fp = fopen(bad_path, "w");
@@ -318,6 +337,109 @@ static int test_pond_edge_cases_and_errors(void)
         fclose(fp);
         if (pond_registry_load(&loaded, bad_path) == 0) {
             fprintf(stderr, "Malformed pond file %zu was accepted\n", i);
+            goto cleanup;
+        }
+    }
+
+    /* Overlong line without newline -> EPROTO */
+    {
+        char overlong[600];
+
+        memset(overlong, 'A', sizeof(overlong) - 1U);
+        overlong[sizeof(overlong) - 1U] = '\0';
+        fp = fopen(bad_path, "w");
+        if (fp == NULL) {
+            goto cleanup;
+        }
+        fputs(overlong, fp);
+        fclose(fp);
+        if (pond_registry_load(&loaded, bad_path) == 0 || errno != EPROTO) {
+            fprintf(stderr, "Overlong pond line was accepted\n");
+            goto cleanup;
+        }
+    }
+
+    /* Additional validation, capacity, and save error paths */
+    {
+        struct aquacare_pond bad_pond = reg.ponds[0];
+        struct pond_registry full_reg;
+        char long_path[300];
+        struct discovered_device bad_dev;
+
+        bad_pond.devices[0].tcp_port = 0U;
+        if (pond_validate(&bad_pond) == 0 || errno != EINVAL) {
+            fprintf(stderr, "Invalid device entry inside pond accepted\n");
+            goto cleanup;
+        }
+        bad_pond = reg.ponds[0];
+        bad_pond.device_count = 2U;
+        bad_pond.devices[1] = bad_pond.devices[0];
+        if (pond_validate(&bad_pond) == 0 || errno != EINVAL) {
+            fprintf(stderr, "Duplicate device ID inside pond accepted\n");
+            goto cleanup;
+        }
+
+        make_discovered(&bad_dev, DEVICE_TYPE_WATER_PUMP, "BAD ID", "Pump",
+                        "127.0.0.1", 0U, false);
+        if (pond_registry_add(NULL, "PND-X", "N", "S", "L", 10.0, 1.0, NULL) == 0 ||
+            pond_registry_add(&reg, "PND-X", NULL, "S", "L", 10.0, 1.0, NULL) == 0 ||
+            pond_registry_update_info(&reg, "PND-E1", NULL, "S", "L", 10.0, 1.0) == 0 ||
+            pond_registry_update_info(&reg, "PND-E1", "N", "S", "L", -1.0, 1.0) == 0 ||
+            pond_add_device(&reg, "PND-E1", &bad_dev) == 0) {
+            fprintf(stderr, "Pond NULL/invalid field updates accepted\n");
+            goto cleanup;
+        }
+
+        /* Fill registry to POND_MAX_PONDS and pond to POND_MAX_DEVICES */
+        if (pond_registry_init(&full_reg) < 0) {
+            goto cleanup;
+        }
+        for (size_t i = 0; i < POND_MAX_PONDS; ++i) {
+            char pid[32];
+
+            snprintf(pid, sizeof(pid), "PND-CAP-%02zu", i);
+            if (pond_registry_add(&full_reg, pid, "Ao", "Tom", "Khu",
+                                  100.0, 1.5, NULL) < 0) {
+                fprintf(stderr, "Failed filling pond registry at %zu\n", i);
+                goto cleanup;
+            }
+        }
+        if (pond_registry_add(&full_reg, "PND-OVER", "Ao", "Tom", "Khu",
+                              100.0, 1.5, NULL) == 0 ||
+            errno != ENOSPC) {
+            fprintf(stderr, "Overflowing pond registry did not return ENOSPC\n");
+            goto cleanup;
+        }
+        for (size_t i = 0; i < POND_MAX_DEVICES; ++i) {
+            char did[32];
+
+            snprintf(did, sizeof(did), "DEV-CAP-%02zu", i);
+            make_discovered(&bad_dev, DEVICE_TYPE_ENV_SENSOR, did, "Sen",
+                            "127.0.0.1", (uint16_t)(9300U + i), false);
+            if (pond_add_device(&full_reg, "PND-CAP-00", &bad_dev) != 0) {
+                fprintf(stderr, "Failed filling pond devices at %zu\n", i);
+                goto cleanup;
+            }
+        }
+        make_discovered(&bad_dev, DEVICE_TYPE_ENV_SENSOR, "DEV-OVER", "Sen",
+                        "127.0.0.1", 9400U, false);
+        if (pond_add_device(&full_reg, "PND-CAP-00", &bad_dev) == 0 ||
+            errno != ENOSPC) {
+            fprintf(stderr, "Overflowing pond devices did not return ENOSPC\n");
+            goto cleanup;
+        }
+
+        /* Save error paths: invalid pond, overlong path, unwritable dir */
+        memset(long_path, 'a', sizeof(long_path) - 1U);
+        long_path[sizeof(long_path) - 1U] = '\0';
+        if (pond_registry_save(&reg, long_path) == 0 || errno != ENAMETOOLONG ||
+            pond_registry_save(&reg, "/nonexistent_pond_dir_xyz/store.db") == 0) {
+            fprintf(stderr, "Pond save path errors were not rejected\n");
+            goto cleanup;
+        }
+        full_reg.ponds[0].area_m2 = -5.0;
+        if (pond_registry_save(&full_reg, bad_path) == 0) {
+            fprintf(stderr, "Saving invalid pond did not fail\n");
             goto cleanup;
         }
     }

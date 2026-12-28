@@ -86,9 +86,9 @@ function readJsonBody(req) {
   });
 }
 
-function createBridgeApp({ pondStorePath } = {}) {
+function createBridgeApp({ pondStorePath, cDbPath } = {}) {
   const appId = generateAppId();
-  const pondStore = new PondStore(pondStorePath);
+  const pondStore = new PondStore(pondStorePath, { cDbPath });
   const sessions = new Map(); // key: `${host}:${port}` -> session object
   const pendingPhSync = new Set(); // device_id set awaiting TCP SET_PH sync on connect
 
@@ -1416,11 +1416,14 @@ function createBridgeApp({ pondStorePath } = {}) {
 }
 
 if (require.main === module) {
-  const { server, appId } = createBridgeApp();
+  const { server, appId, pondStore } = createBridgeApp();
   server.listen(DEFAULT_PORT, () => {
     console.log(`AquaCare Frontend & Bridge running at http://localhost:${DEFAULT_PORT}`);
     console.log(`Application ID: ${appId}`);
     console.log(`Serving static UI from: ${PUBLIC_DIR}`);
+    if (pondStore.cDbPath) {
+      console.log(`Synced C Pond DB: ${pondStore.cDbPath}`);
+    }
   });
 }
 

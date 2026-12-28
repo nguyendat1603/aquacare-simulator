@@ -1075,6 +1075,311 @@ static int test_ph_extended_status_and_edge_cases(void)
     return 0;
 }
 
+static int test_control_validation_and_error_paths(void)
+{
+    struct aquacare_device pump;
+    struct aquacare_device aerator;
+    struct aquacare_device phb;
+    struct aquacare_device feeder;
+    struct aquacare_device corrupt;
+    struct aquacare_device decoded;
+    struct auth_session pump_sess = { 0 };
+    struct auth_session aer_sess = { 0 };
+    struct auth_session phb_sess = { 0 };
+    struct auth_session fdr_sess = { 0 };
+    struct control_request req;
+    char app_id[AUTH_APPLICATION_ID_LENGTH + 1];
+    char req_buf[CONTROL_REQUEST_MAX_LEN + 1];
+    char reply[CONTROL_RESPONSE_MAX_LEN];
+    char tiny[2];
+    size_t req_len = 0;
+    size_t reply_len = 0;
+    int n;
+
+    if (device_init_default(&pump, DEVICE_TYPE_WATER_PUMP,
+                            "PMP-ERR-01", "pumpErr1", 9201U) < 0 ||
+        device_init_default(&aerator, DEVICE_TYPE_AERATOR,
+                            "AER-ERR-01", "aerErr1", 9202U) < 0 ||
+        device_init_default(&phb, DEVICE_TYPE_PH_BALANCER,
+                            "PHB-ERR-01", "phbErr1", 9203U) < 0 ||
+        device_init_default(&feeder, DEVICE_TYPE_AUTO_FEEDER,
+                            "FDR-ERR-01", "fdrErr1", 9204U) < 0 ||
+        auth_application_id_generate(app_id) < 0 ||
+        auth_session_authenticate(&pump_sess, app_id, "pumpErr1",
+                                  pump.password) != 1 ||
+        auth_session_authenticate(&aer_sess, app_id, "aerErr1",
+                                  aerator.password) != 1 ||
+        auth_session_authenticate(&phb_sess, app_id, "phbErr1",
+                                  phb.password) != 1 ||
+        auth_session_authenticate(&fdr_sess, app_id, "fdrErr1",
+                                  feeder.password) != 1) {
+        fprintf(stderr, "Failed initializing control error-path test\n");
+        return -1;
+    }
+
+    /* Builder invalid arguments & non-hex app_id */
+    if (control_is_command(NULL, 0U) != 0 ||
+        control_build_get_status_request("zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz",
+                                         pump_sess.token, req_buf,
+                                         sizeof(req_buf), &req_len) == 0 ||
+        errno != EINVAL ||
+        control_build_set_feed_request(app_id, fdr_sess.token,
+                                       (struct device_time_point){ 8U, 0U },
+                                       0.0, req_buf, sizeof(req_buf),
+                                       &req_len) == 0 ||
+        errno != EINVAL) {
+        fprintf(stderr, "Builder invalid-argument checks failed\n");
+        return -1;
+    }
+
+    /* Request parser error paths */
+    if (control_parse_request("GET_STATUS a b", 14U, NULL) == 0 ||
+        errno != EINVAL ||
+        control_parse_request(" GET_STATUS a b", 15U, &req) == 0 ||
+        control_parse_request("GET_STATUS  a b", 15U, &req) == 0 ||
+        control_parse_request("SET_POWER a b c d e f g h", 25U, &req) == 0) {
+        fprintf(stderr, "Parser delimiter/NULL checks failed\n");
+        return -1;
+    }
+
+    {
+        char bad_reqs[10][256];
+        size_t count = 0;
+
+        snprintf(bad_reqs[count++], 256U, "GET_STATUS %s badtoken", app_id);
+        snprintf(bad_reqs[count++], 256U, "SET_AERATOR %s %s -1 06:00-08:00",
+                 app_id, aer_sess.token);
+        snprintf(bad_reqs[count++], 256U, "SET_PH %s %s -1 7.0",
+                 app_id, phb_sess.token);
+        snprintf(bad_reqs[count++], 256U, "FEED_NOW %s %s -1",
+                 app_id, fdr_sess.token);
+        snprintf(bad_reqs[count++], 256U, "GET_STATUS %s %s extra",
+                 app_id, pump_sess.token);
+        snprintf(bad_reqs[count++], 256U, "GET_LOGS %s %s 5 extra",
+                 app_id, pump_sess.token);
+        snprintf(bad_reqs[count++], 256U, "GET_LOGS %s %s abc",
+                 app_id, pump_sess.token);
+        snprintf(bad_reqs[count++], 256U,
+                 "GET_LOGS %s %s 99999999999999999999999999999",
+                 app_id, pump_sess.token);
+        snprintf(bad_reqs[count++], 256U, "UNKNOWN %s %s",
+                 app_id, pump_sess.token);
+        snprintf(bad_reqs[count++], 256U, "SET_FEED %s %s 99:99 1.0",
+                 app_id, fdr_sess.token);
+
+        for (size_t i = 0; i < count; ++i) {
+            if (control_parse_request(bad_reqs[i], strlen(bad_reqs[i]),
+                                      &req) == 0) {
+                fprintf(stderr, "Malformed request %zu was accepted\n", i);
+                return -1;
+            }
+        }
+    }
+
+    /* Status response parser error paths */
+    {
+        static const char *const bad_statuses[] = {
+            "OK|STATUS|WATER_PUMP|PMP-1|ON|0|9100|Pump|flow_v=1|duration_t=1",
+            "OK|STATUS|WATER_PUMP|PMP-1|MAYBE|9000|9100|Pump|flow_v=1|duration_t=1",
+            "OK|STATUS|ENV_SENSOR|SEN-1|ON|9000|9100|Sen|sal=1|oxygen=6|ph=7",
+            "OK|STATUS|ENV_SENSOR|SEN-1|ON|9000|9100|Sen|salinity=|oxygen=6|ph=7",
+            "OK|STATUS|WATER_PUMP|PMP-1|ON|9000|9100|Pump|flow_v=1|duration_t=1|extra=1",
+            "OK|STATUS|AERATOR|AER-1|ON|9000|9100|Aer|speed_c=100|schedules=bad",
+            "OK|STATUS|PH_BALANCER|PHB-1|ON|9000|9100|Ph|lime_wca=1|ph_min=7",
+            "OK|STATUS|AUTO_FEEDER|FDR-1|ON|9000|9100|Fdr|feed_wf=1|schedules=08:00|manual_count=0|last_manual_wf=0",
+            "OK|STATUS|AUTO_FEEDER|FDR-1|ON|9000|9100|Fdr|feed_wf=1|schedules=08:00-1.0|manual_count=0|last_manual_wf=0",
+            "OK|STATUS|AUTO_FEEDER|FDR-1|ON|9000|9100|Fdr|feed_wf=1|schedules=99:99@1.0|manual_count=0|last_manual_wf=0"
+        };
+
+        if (control_parse_status_response(NULL, 5U, &decoded) == 0 ||
+            control_parse_status_response("OK|STATUS\n", 10U, &decoded) == 0) {
+            fprintf(stderr, "NULL/newline status response accepted\n");
+            return -1;
+        }
+        for (size_t i = 0; i < sizeof(bad_statuses) / sizeof(bad_statuses[0]); ++i) {
+            if (control_parse_status_response(bad_statuses[i],
+                                              strlen(bad_statuses[i]),
+                                              &decoded) == 0) {
+                fprintf(stderr, "Malformed status %zu was accepted\n", i);
+                return -1;
+            }
+        }
+    }
+
+    /* Direct control_execute_request error and ENOSPC paths */
+    if (control_execute_request(NULL, &pump_sess, &req, reply, sizeof(reply),
+                                &reply_len) != -1 ||
+        errno != EINVAL) {
+        fprintf(stderr, "control_execute_request NULL check failed\n");
+        return -1;
+    }
+
+    /* SET_POWER tiny buffer */
+    control_request_clear(&req);
+    req.type = CONTROL_CMD_SET_POWER;
+    memcpy(req.application_id, app_id, AUTH_APPLICATION_ID_LENGTH + 1U);
+    memcpy(req.token, pump_sess.token, AUTH_TOKEN_LENGTH + 1U);
+    req.power_on = true;
+    if (control_execute_request(&pump, &pump_sess, &req, tiny, sizeof(tiny),
+                                &reply_len) != -1 ||
+        errno != ENOSPC) {
+        fprintf(stderr, "SET_POWER ENOSPC check failed\n");
+        return -1;
+    }
+
+    /* CHANGE_PASS invalid new password & tiny buffer */
+    req.type = CONTROL_CMD_CHANGE_PASS;
+    memcpy(req.old_password, "pumpErr1", 9U);
+    req.new_password[0] = '\0';
+    if (control_execute_request(&pump, &pump_sess, &req, reply, sizeof(reply),
+                                &reply_len) != 0 ||
+        strcmp(reply, "ERR|INVALID_PASSWORD") != 0) {
+        fprintf(stderr, "CHANGE_PASS invalid password check failed\n");
+        return -1;
+    }
+    memcpy(req.new_password, "pumpErr2", 9U);
+    if (control_execute_request(&pump, &pump_sess, &req, tiny, sizeof(tiny),
+                                &reply_len) != -1 ||
+        errno != ENOSPC) {
+        fprintf(stderr, "CHANGE_PASS ENOSPC check failed\n");
+        return -1;
+    }
+
+    /* SET_PUMP invalid arg & tiny buffer */
+    req.type = CONTROL_CMD_SET_PUMP;
+    req.flow_rate_m3_per_h = -1.0;
+    req.duration_hours = 1.0;
+    if (control_execute_request(&pump, &pump_sess, &req, reply, sizeof(reply),
+                                &reply_len) != 0 ||
+        strcmp(reply, "ERR|INVALID_ARGUMENT") != 0) {
+        fprintf(stderr, "SET_PUMP invalid argument check failed\n");
+        return -1;
+    }
+    req.flow_rate_m3_per_h = 10.0;
+    if (control_execute_request(&pump, &pump_sess, &req, tiny, sizeof(tiny),
+                                &reply_len) != -1 ||
+        errno != ENOSPC) {
+        fprintf(stderr, "SET_PUMP ENOSPC check failed\n");
+        return -1;
+    }
+
+    /* SET_AERATOR invalid arg & tiny buffer */
+    control_request_clear(&req);
+    req.type = CONTROL_CMD_SET_AERATOR;
+    memcpy(req.application_id, app_id, AUTH_APPLICATION_ID_LENGTH + 1U);
+    memcpy(req.token, aer_sess.token, AUTH_TOKEN_LENGTH + 1U);
+    req.speed_rpm = -5.0;
+    req.schedule_count = 1U;
+    req.schedules[0].start.hour = 6U;
+    req.schedules[0].start.minute = 0U;
+    req.schedules[0].end.hour = 8U;
+    req.schedules[0].end.minute = 0U;
+    if (control_execute_request(&aerator, &aer_sess, &req, reply, sizeof(reply),
+                                &reply_len) != 0 ||
+        strcmp(reply, "ERR|INVALID_ARGUMENT") != 0) {
+        fprintf(stderr, "SET_AERATOR invalid argument check failed\n");
+        return -1;
+    }
+    req.speed_rpm = 120.0;
+    if (control_execute_request(&aerator, &aer_sess, &req, tiny, sizeof(tiny),
+                                &reply_len) != -1 ||
+        errno != ENOSPC) {
+        fprintf(stderr, "SET_AERATOR ENOSPC check failed\n");
+        return -1;
+    }
+
+    /* SET_PH invalid arg & tiny buffer */
+    control_request_clear(&req);
+    req.type = CONTROL_CMD_SET_PH;
+    memcpy(req.application_id, app_id, AUTH_APPLICATION_ID_LENGTH + 1U);
+    memcpy(req.token, phb_sess.token, AUTH_TOKEN_LENGTH + 1U);
+    req.lime_kg = -1.0;
+    req.ph_min = 7.0;
+    if (control_execute_request(&phb, &phb_sess, &req, reply, sizeof(reply),
+                                &reply_len) != 0 ||
+        strcmp(reply, "ERR|INVALID_ARGUMENT") != 0) {
+        fprintf(stderr, "SET_PH invalid argument check failed\n");
+        return -1;
+    }
+    req.lime_kg = 2.0;
+    if (control_execute_request(&phb, &phb_sess, &req, tiny, sizeof(tiny),
+                                &reply_len) != -1 ||
+        errno != ENOSPC) {
+        fprintf(stderr, "SET_PH ENOSPC check failed\n");
+        return -1;
+    }
+
+    /* SET_FEED invalid arg & tiny buffer */
+    control_request_clear(&req);
+    req.type = CONTROL_CMD_SET_FEED;
+    memcpy(req.application_id, app_id, AUTH_APPLICATION_ID_LENGTH + 1U);
+    memcpy(req.token, fdr_sess.token, AUTH_TOKEN_LENGTH + 1U);
+    req.feed_time.hour = 8U;
+    req.feed_time.minute = 0U;
+    req.feed_kg = -1.0;
+    if (control_execute_request(&feeder, &fdr_sess, &req, reply, sizeof(reply),
+                                &reply_len) != 0 ||
+        strcmp(reply, "ERR|INVALID_ARGUMENT") != 0) {
+        fprintf(stderr, "SET_FEED invalid argument check failed\n");
+        return -1;
+    }
+    req.feed_kg = 1.5;
+    if (control_execute_request(&feeder, &fdr_sess, &req, tiny, sizeof(tiny),
+                                &reply_len) != -1 ||
+        errno != ENOSPC) {
+        fprintf(stderr, "SET_FEED ENOSPC check failed\n");
+        return -1;
+    }
+
+    /* FEED_NOW invalid arg & tiny buffer */
+    req.type = CONTROL_CMD_FEED_NOW;
+    req.direct_feed_kg = -1.0;
+    if (control_execute_request(&feeder, &fdr_sess, &req, reply, sizeof(reply),
+                                &reply_len) != 0 ||
+        strcmp(reply, "ERR|INVALID_ARGUMENT") != 0) {
+        fprintf(stderr, "FEED_NOW invalid argument check failed\n");
+        return -1;
+    }
+    req.direct_feed_kg = 0.5;
+    if (control_execute_request(&feeder, &fdr_sess, &req, tiny, sizeof(tiny),
+                                &reply_len) != -1 ||
+        errno != ENOSPC) {
+        fprintf(stderr, "FEED_NOW ENOSPC check failed\n");
+        return -1;
+    }
+
+    /* GET_STATUS tiny buffer, invalid device, and unsupported command */
+    req.type = CONTROL_CMD_GET_STATUS;
+    if (control_execute_request(&feeder, &fdr_sess, &req, tiny, sizeof(tiny),
+                                &reply_len) != -1 ||
+        errno != ENOSPC) {
+        fprintf(stderr, "GET_STATUS ENOSPC check failed\n");
+        return -1;
+    }
+    corrupt = feeder;
+    corrupt.id[0] = '\0';
+    if (control_execute_request(&corrupt, &fdr_sess, &req, reply, sizeof(reply),
+                                &reply_len) != -1 ||
+        errno != EINVAL) {
+        fprintf(stderr, "GET_STATUS corrupt device check failed\n");
+        return -1;
+    }
+    req.type = (enum control_command_type)99;
+    if (control_execute_request(&feeder, &fdr_sess, &req, reply, sizeof(reply),
+                                &reply_len) != 0 ||
+        strcmp(reply, "ERR|UNSUPPORTED_COMMAND") != 0) {
+        fprintf(stderr, "Unsupported command enum check failed\n");
+        return -1;
+    }
+
+    (void)n;
+    auth_session_revoke(&pump_sess);
+    auth_session_revoke(&aer_sess);
+    auth_session_revoke(&phb_sess);
+    auth_session_revoke(&fdr_sess);
+    return 0;
+}
+
 /* Chạy toàn bộ các ca kiểm thử điều khiển thiết bị và đổi mật khẩu. */
 int main(void)
 {
@@ -1086,7 +1391,8 @@ int main(void)
         test_auto_feeder_setup_commands() < 0 ||
         test_direct_device_controls() < 0 ||
         test_status_and_logs_commands() < 0 ||
-        test_ph_extended_status_and_edge_cases() < 0) {
+        test_ph_extended_status_and_edge_cases() < 0 ||
+        test_control_validation_and_error_paths() < 0) {
         return EXIT_FAILURE;
     }
 

@@ -357,7 +357,7 @@ oversized_cleanup:
     }
     {
         uint32_t header = htonl(10U);
-        const char partial_payload[4] = "abcd";
+        const char partial_payload[4] = { 'a', 'b', 'c', 'd' };
 
         if (send_raw_all(sockets[0], &header, sizeof(header)) < 0 ||
             send_raw_all(sockets[0], partial_payload,
