@@ -50,7 +50,7 @@
           "name": "Can bang pH Ao 1",
           "ip_address": "127.0.0.1",
           "tcp_port": 9004,
-          "last_known_on": false
+          "last_known_on": true
         }
       ]
     },
@@ -75,20 +75,28 @@
           "last_known_on": true
         },
         {
-          "id": "PHB-POND-02",
-          "type": "PH_BALANCER",
-          "name": "Can bang pH Ao 1",
-          "ip_address": "127.0.0.1",
-          "tcp_port": 9010,
-          "last_known_on": true
-        },
-        {
           "id": "FDR-POND-02",
           "type": "AUTO_FEEDER",
           "name": "May cho an Ao 2",
           "ip_address": "127.0.0.1",
           "tcp_port": 9006,
-          "last_known_on": false
+          "last_known_on": true
+        },
+        {
+          "id": "PMP-POND-02",
+          "type": "WATER_PUMP",
+          "name": "May bom Ao 2",
+          "ip_address": "127.0.0.1",
+          "tcp_port": 9007,
+          "last_known_on": true
+        },
+        {
+          "id": "PHB-POND-02",
+          "type": "PH_BALANCER",
+          "name": "Can bang pH Ao 2",
+          "ip_address": "127.0.0.1",
+          "tcp_port": 9010,
+          "last_known_on": true
         }
       ]
     }
