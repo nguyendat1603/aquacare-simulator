@@ -1,4 +1,3 @@
-//s
 #define _POSIX_C_SOURCE 200809L
 #include "tcp_stream.h"
 #include <arpa/inet.h>

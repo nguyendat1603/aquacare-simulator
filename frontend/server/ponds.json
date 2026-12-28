@@ -69,7 +69,7 @@
         {
           "id": "SEN-POND-02",
           "type": "ENV_SENSOR",
-          "name": "Cam bien Ao 2",
+          "name": "Cam bien Ao 1",
           "ip_address": "127.0.0.1",
           "tcp_port": 9008,
           "last_known_on": true
